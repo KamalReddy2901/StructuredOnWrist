@@ -1,4 +1,21 @@
-# Structured on Wrist · Phase 0
+# Structured on Wrist
+
+An unofficial standalone Wear OS companion for Structured. The current milestone validates direct authentication and live Today reads on Galaxy Watch 7. See the [roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md) and [device test checklist](TESTING.md).
+
+## Build and install
+
+Use JDK 17 or newer with Android SDK 37.0 and Build Tools 36.0.0. The Gradle wrapper pins 9.4.1.
+
+```sh
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+./gradlew :wear:testDebugUnitTest :wear:assembleDebug
+"$ANDROID_HOME/platform-tools/adb" devices
+"$ANDROID_HOME/platform-tools/adb" install -r wear/build/outputs/apk/debug/wear-debug.apk
+```
+
+Open Structured on Wrist, tap **Connect Structured**, and complete authorization in the paired Android phone's browser. If the phone browser fails to open, tap **Use watch browser** and complete consent in the external browser on the watch. **Test renewal** is a milestone diagnostic. Install updates with `-r` to retain the local grant.
+
+## Phase 0 desktop probe
 
 A macOS command-line probe for Structured's public MCP endpoint. See [FEASIBILITY.md](FEASIBILITY.md) for experiment results, [MCP-INVENTORY.json](MCP-INVENTORY.json) for the complete schema inventory, [READ-EVIDENCE.json](READ-EVIDENCE.json) for redacted response structures and [HANDOFF.md](HANDOFF.md) for the production design brief.
 

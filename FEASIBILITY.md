@@ -118,3 +118,7 @@ Sources: [Wear OS authentication](https://developer.android.com/training/wearabl
 Start with Today, an Up Next tile using dated tasks and completion state, an inbox list, and task details. Add completion/reopen for private non-recurring tasks after validating stale-state and write retries. Shared edits can affect other participants. Recurring and imported tasks have distinct identity and mutation rules and should be exercised before offering edits for them. Tiles should show cached freshness and handle missing data.
 
 The outstanding checks are browser-to-watch handoff and renewal on Galaxy Watch 7, unattended mobile sync and battery use, and Structured-specific recovery after expiry or revocation. No production app was implemented.
+
+## Phase 1 checkpoint · Galaxy Watch 7
+
+The watch reported Android API 36, a 480 × 480 physical screen and Asia/Kolkata. The native app installed and launched over wireless ADB. On the initial phone-assisted attempt, the watch registered its production callback and bound to the Wear OS authorization service. The paired phone did not display the browser and the watch received no response during observation. The source and installed APK now also offer direct watch-browser sign-in through an IPv4 loopback callback. The issuer rejected a separate private-use URI scheme probe with HTTP 400 `validation_failed`. Native consent, token exchange, authenticated timeline and post-restart renewal are pending device verification.
