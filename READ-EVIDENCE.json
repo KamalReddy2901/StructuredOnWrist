@@ -1,0 +1,231 @@
+{
+  "connectMs": 1267,
+  "results": {
+    "today": {
+      "ms": 583,
+      "contentTypes": [
+        "text"
+      ],
+      "textEncodings": [
+        "plain text"
+      ],
+      "fields": [
+        "view",
+        "tasks",
+        "day",
+        "timezone"
+      ],
+      "returnedTasks": "nonempty",
+      "echoedDateAndZone": true
+    },
+    "tomorrow": {
+      "ms": 551,
+      "contentTypes": [
+        "text"
+      ],
+      "textEncodings": [
+        "plain text"
+      ],
+      "fields": [
+        "view",
+        "tasks",
+        "day",
+        "timezone"
+      ],
+      "returnedTasks": "nonempty",
+      "echoedDateAndZone": true
+    },
+    "sevenDays": {
+      "ms": 463,
+      "contentTypes": [
+        "text"
+      ],
+      "textEncodings": [
+        "JSON text"
+      ],
+      "fields": [
+        "tasks",
+        "truncated",
+        "recurring_range"
+      ],
+      "returnedTasks": "nonempty",
+      "truncated": false,
+      "expandedRequestedRange": true
+    },
+    "nextSevenDays": {
+      "ms": 457,
+      "contentTypes": [
+        "text"
+      ],
+      "textEncodings": [
+        "JSON text"
+      ],
+      "fields": [
+        "tasks",
+        "truncated",
+        "recurring_range"
+      ],
+      "returnedTasks": "nonempty",
+      "truncated": false,
+      "expandedRequestedRange": true
+    },
+    "historical": {
+      "ms": 567,
+      "contentTypes": [
+        "text"
+      ],
+      "textEncodings": [
+        "JSON text"
+      ],
+      "fields": [
+        "tasks",
+        "truncated",
+        "recurring_range"
+      ],
+      "returnedTasks": "nonempty",
+      "truncated": false,
+      "expandedRequestedRange": true
+    },
+    "inbox": {
+      "ms": 408,
+      "contentTypes": [
+        "text"
+      ],
+      "textEncodings": [
+        "JSON text"
+      ],
+      "fields": [
+        "view",
+        "accent_color",
+        "tasks"
+      ],
+      "returnedTasks": "nonempty"
+    },
+    "imported": {
+      "ms": 458,
+      "contentTypes": [
+        "text"
+      ],
+      "textEncodings": [
+        "plain text"
+      ],
+      "fields": [
+        "tasks",
+        "truncated",
+        "recurring_range"
+      ],
+      "returnedTasks": "empty",
+      "truncated": false
+    },
+    "limitCheck": {
+      "ms": 442,
+      "contentTypes": [
+        "text",
+        "text"
+      ],
+      "textEncodings": [
+        "JSON text",
+        "plain text"
+      ],
+      "fields": [
+        "tasks",
+        "truncated",
+        "recurring_range"
+      ],
+      "returnedTasks": "nonempty",
+      "truncated": true,
+      "expandedRequestedRange": true
+    }
+  },
+  "observed": [
+    "all-day task",
+    "completion timestamp",
+    "fractional start time",
+    "hex task color",
+    "icon symbol code",
+    "named task color",
+    "non-null task timezone",
+    "nonempty note",
+    "nonempty reminders",
+    "numeric start time",
+    "recurring occurrence with null task ID",
+    "recurring series ID",
+    "recurring task"
+  ],
+  "samples": {
+    "today": {
+      "id": null,
+      "recurring_id": "<UUID>",
+      "title": "<redacted>",
+      "note": "<redacted>",
+      "day": "<YYYY-MM-DD>",
+      "start_time": "<decimal>",
+      "duration": "<integer>",
+      "is_all_day": "<boolean>",
+      "is_in_inbox": "<boolean>",
+      "completed_at": null,
+      "energy_level": "<integer>",
+      "is_hidden": "<boolean>",
+      "color": "<hex color #XXXXXX>",
+      "symbol": "<Structured symbol code>",
+      "subtasks": [],
+      "order_index": null,
+      "metadata": "<redacted object>",
+      "timezone": "<timezone string>",
+      "external_calendar_id": null,
+      "is_recurring": "<boolean>"
+    },
+    "sevenDays": {
+      "id": null,
+      "recurring_id": "<UUID>",
+      "title": "<redacted>",
+      "note": "<redacted>",
+      "day": "<YYYY-MM-DD>",
+      "start_time": "<decimal>",
+      "duration": "<integer>",
+      "is_all_day": "<boolean>",
+      "is_in_inbox": "<boolean>",
+      "completed_at": null,
+      "energy_level": "<integer>",
+      "is_hidden": "<boolean>",
+      "color": "<hex color #XXXXXX>",
+      "symbol": "<Structured symbol code>",
+      "subtasks": [],
+      "order_index": null,
+      "metadata": "<redacted object>",
+      "timezone": "<timezone string>",
+      "external_calendar_id": null,
+      "is_recurring": "<boolean>"
+    },
+    "inbox": {
+      "id": "<UUID>",
+      "title": "<redacted>",
+      "note": "<redacted>",
+      "day": null,
+      "start_time": "<integer>",
+      "duration": "<integer>",
+      "is_all_day": "<boolean>",
+      "is_in_inbox": "<boolean>",
+      "completed_at": "<ISO 8601 with offset>",
+      "energy_level": "<integer>",
+      "is_hidden": "<boolean>",
+      "color": "<hex color #XXXXXX>",
+      "symbol": "<Structured symbol code>",
+      "subtasks": [],
+      "order_index": "<integer>",
+      "created_at": "<ISO 8601 with offset>",
+      "timezone": null,
+      "external_calendar_id": null,
+      "alerts": [],
+      "alert_sound": null,
+      "metadata": "<redacted object>"
+    }
+  },
+  "httpStatuses": [
+    "POST 200",
+    "POST 202",
+    "GET 200 application/json"
+  ],
+  "rateLimitHeaders": [],
+  "observedNotifications": []
+}

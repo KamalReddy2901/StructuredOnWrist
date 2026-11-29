@@ -1,0 +1,21 @@
+# Structured on Wrist · Phase 0
+
+A macOS command-line probe for Structured's public MCP endpoint. See [FEASIBILITY.md](FEASIBILITY.md) for experiment results, [MCP-INVENTORY.json](MCP-INVENTORY.json) for the complete schema inventory, [READ-EVIDENCE.json](READ-EVIDENCE.json) for redacted response structures and [HANDOFF.md](HANDOFF.md) for the production design brief.
+
+Requires Node.js 22 or later and access to the macOS login Keychain.
+
+```sh
+npm ci
+npm run check
+node probe.mjs discover
+STRUCTURED_BROWSER='BrowserOS neo' node probe.mjs login
+node probe.mjs inventory
+node probe.mjs refresh
+node probe.mjs read
+```
+
+`login` registers a public OAuth client on first use, listens on `127.0.0.1:48765`, and opens browser consent. Omit `STRUCTURED_BROWSER` to use the macOS default browser. Enter sign-in information and approve in the browser. The callback expires after ten minutes. Client registration and OAuth credentials live in the Keychain item named **Structured on Wrist Phase 0**. The CLI prints protocol and token-lifecycle metadata.
+
+`inventory` can run in a fresh process and renews a stored access token near expiry. `refresh` forces refresh before inventory. `read` reports redacted structures and timings for today, tomorrow, a seven-day range, historical dates and inbox, plus checks for imported records and truncation. It defaults to `Asia/Kolkata`; set `STRUCTURED_TIMEZONE` to change the IANA display zone. Run commands serially, especially while refreshing the grant.
+
+The explicit `disposable-test` command creates and modifies one private labelled task. Run it only with account-owner approval, verify the result in the official app, then run `disposable-cleanup` to delete it and check absence. The fixture UUID is stored in a mode-0600 checkpoint in `~/Library/Caches`, outside the repository. A pending checkpoint prevents blind retries if the network fails during creation.

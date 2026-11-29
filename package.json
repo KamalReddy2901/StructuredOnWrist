@@ -1,0 +1,15 @@
+{
+  "name": "structured-on-wrist-feasibility",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "probe": "node probe.mjs",
+    "check": "node --check probe.mjs && node --check oauth.mjs && node --check experiments.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "2.4.0"
+  }
+}
