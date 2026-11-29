@@ -122,3 +122,5 @@ The outstanding checks are browser-to-watch handoff and renewal on Galaxy Watch 
 ## Phase 1 checkpoint · Galaxy Watch 7
 
 The watch reported Android API 36, a 480 × 480 physical screen and Asia/Kolkata. The native app installed and launched over wireless ADB. On the initial phone-assisted attempt, the watch registered its production callback and bound to the Wear OS authorization service. The paired phone did not display the browser and the watch received no response during observation. The source and installed APK now also offer direct watch-browser sign-in through an IPv4 loopback callback. The issuer rejected a separate private-use URI scheme probe with HTTP 400 `validation_failed`. Native consent, token exchange, authenticated timeline and post-restart renewal are pending device verification.
+
+The watch browser opened, but the app had no saved grant when reopened after that attempt. In a separate debug run, BrowserOS neo reached the consent redirect from the watch-generated request. Delivery failed when wireless ADB went offline and its localhost forward disappeared. The temporary desktop-browser test path remains a debug-only diagnostic.

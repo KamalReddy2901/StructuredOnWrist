@@ -3,6 +3,7 @@ package app.structuredonwrist
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -37,6 +38,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 import kotlin.math.roundToInt
 import kotlinx.coroutines.suspendCancellableCoroutine
+import java.io.File
 import java.time.format.DateTimeFormatter
 
 class MainActivity : ComponentActivity() {
@@ -53,6 +55,10 @@ class MainActivity : ComponentActivity() {
         oauth = app.oauth
         mcp = app.mcp
         setContent { ConnectionScreen() }
+        if (BuildConfig.DEBUG && intent.getBooleanExtra("adb_browser_sign_in", false)) {
+            connect(usePhone = false, useDebugBrowser = true)
+            return
+        }
         execute {
             connected = withContext(Dispatchers.IO) { oauth.signedIn() }
             if (connected) fetch() else status = "Sign in on your paired phone."
@@ -82,16 +88,26 @@ class MainActivity : ComponentActivity() {
         status = if (force) "Session renewed" else "Connected"
     }
 
-    private fun connect(usePhone: Boolean) = execute {
+    private fun connect(usePhone: Boolean, useDebugBrowser: Boolean = false) = execute {
         status = "Preparing secure sign-in…"
         val pending = withContext(Dispatchers.IO) { oauth.prepare(usePhone) }
         val callback = if (usePhone) {
             withTimeoutOrNull(90_000) { requestOnPhone(requireNotNull(pending.request)) }
                 ?: throw AppError("No phone response. Try the watch browser.")
         } else {
-            status = "Continue in the watch browser."
-            receiveLoopback(pending) {
-                startActivity(Intent(Intent.ACTION_VIEW, pending.browserUrl))
+            status = if (useDebugBrowser) "Continue in the desktop browser." else "Continue in the watch browser."
+            val requestFile = if (BuildConfig.DEBUG && useDebugBrowser) File(cacheDir, "debug-auth-request") else null
+            if (requestFile != null) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            try {
+                receiveLoopback(pending) {
+                    if (requestFile != null) requestFile.writeText(pending.browserUrl.toString())
+                    else startActivity(Intent(Intent.ACTION_VIEW, pending.browserUrl))
+                }
+            } finally {
+                if (requestFile != null) {
+                    requestFile.delete()
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                }
             }
         }
         status = "Connecting to Structured…"

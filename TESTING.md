@@ -13,3 +13,9 @@ Run `./gradlew :wear:testDebugUnitTest :wear:assembleDebug` with the Android SDK
 For read-only UI acceptance, test specified-day navigation, details, aliases and recurrence, offline cache and an empty day. Add fixture coverage for IDs, named and hexadecimal colours, unknown icons, timezone and DST boundaries, cross-midnight tasks, overlaps, timestamps and truncation.
 
 For write and reminder phases, use approved private disposable fixtures and clean up. Test stale-state and uncertain mutations, declined notification permission, quiet hours, device restart, duplicate prevention and measured battery behaviour before release.
+
+### Desktop-assisted device diagnosis
+
+The debug build can start a watch-generated loopback flow with the `adb_browser_sign_in` Boolean extra. It keeps the screen on during the attempt and exposes the authorization request temporarily in app-private cache for the paired Mac's `run-as` command. Only the authorization request URL with its challenge is available there. The watch retains the verifier and exchanges the returned code.
+
+Forward Mac TCP port 48765 to the watch's TCP port 48765 with `adb forward --no-rebind tcp:48765 tcp:48765`. Confirm a local HTTP probe receives the watch's response before opening the authorization in the browser. Keep the watch foreground and verify the forward remains present before submitting consent. Remove the forward afterwards. This is a debug diagnostic for exchange and data access. Device acceptance for ordinary phone handoff is tracked separately.
