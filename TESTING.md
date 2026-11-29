@@ -19,3 +19,12 @@ For write and reminder phases, use approved private disposable fixtures and clea
 The debug build can start a watch-generated loopback flow with the `adb_browser_sign_in` Boolean extra. It keeps the screen on during the attempt and exposes the authorization request temporarily in app-private cache for the paired Mac's `run-as` command. Only the authorization request URL with its challenge is available there. The watch retains the verifier and exchanges the returned code.
 
 Forward Mac TCP port 48765 to the watch's TCP port 48765 with `adb forward --no-rebind tcp:48765 tcp:48765`. Confirm a local HTTP probe receives the watch's response before opening the authorization in the browser. Keep the watch foreground and verify the forward remains present before submitting consent. Remove the forward afterwards. This is a debug diagnostic for exchange and data access. Device acceptance for ordinary phone handoff is tracked separately.
+
+## Physical results · 30 November 2026
+
+- Galaxy Watch 7 (SM-L315F, API 36, 480 × 480). Installed 0.1.0, then upgraded in place to 0.2.0 and 0.3.0.
+- Verified on-watch OAuth callback validation, HTTPS token exchange, live Today, process restart and forced renewal after desktop-assisted consent. Usual phone-assisted and watch-browser onboarding still need verification. Debug browser callbacks were closed and the Mac port forward was removed.
+- Verified live Today cards, next-day browsing, task details and Inbox on the device. A cache-only debug start restored Today without contacting the MCP endpoint.
+- Verified the in-app Now & Next free-time countdown. Installed the Now & Next tile and verified cached content, freshness and tap-through to the watch app. Today's Timeline and Up Next also rendered with cache freshness on the physical carousel. The two temporary test entries were removed after inspection.
+- Synthetic tests cover state and callback validation, MCP content selection, task and inbox parsing, cache projection, recurrence identity, cross-midnight and DST timing, overlap and clock boundaries.
+- Still required for a stable release are production-only onboarding, background and battery tests, reminder delivery, device reboot recovery, and separately approved live mutation checks.

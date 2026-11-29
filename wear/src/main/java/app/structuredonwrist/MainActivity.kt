@@ -6,26 +6,11 @@ import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
-import androidx.compose.runtime.Composable
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
-import androidx.wear.compose.material3.Button
-import androidx.wear.compose.material3.MaterialTheme
-import androidx.wear.compose.material3.Text
 import androidx.wear.phone.interactions.authentication.OAuthRequest
 import androidx.wear.phone.interactions.authentication.OAuthResponse
 import androidx.wear.phone.interactions.authentication.RemoteAuthClient
@@ -36,32 +21,111 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
-import kotlin.math.roundToInt
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
-import java.time.format.DateTimeFormatter
+import java.time.LocalDate
+import java.time.ZoneId
 
 class MainActivity : ComponentActivity() {
     private lateinit var oauth: StructuredOAuth
-    private lateinit var mcp: StructuredMcp
+    private lateinit var planner: PlannerRepository
     private var schedule by mutableStateOf<DaySchedule?>(null)
+    private var selected by mutableStateOf<LocalDate?>(LocalDate.now())
+    private var detail by mutableStateOf<ScheduledTask?>(null)
+    private var datePicker by mutableStateOf(false)
+    private var settings by mutableStateOf(false)
+    private var nowNext by mutableStateOf(false)
+    private var previousDay by mutableStateOf<DaySchedule?>(null)
+    private var cached by mutableStateOf(false)
+    private var privateTiles by mutableStateOf(false)
     private var connected by mutableStateOf(false)
     private var busy by mutableStateOf(true)
     private var status by mutableStateOf("Checking connection…")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        nowNext = intent.getStringExtra("tile_destination") == "now"
         val app = application as WatchApplication
         oauth = app.oauth
-        mcp = app.mcp
-        setContent { ConnectionScreen() }
+        planner = app.planner
+        privateTiles = hideTileTitles(this)
+        setContent {
+            BackHandler(enabled = datePicker || detail != null || settings || nowNext) {
+                if (detail != null) detail = null else {
+                    datePicker = false
+                    settings = false
+                    nowNext = false
+                }
+            }
+            PlannerScreen(schedule, previousDay, selected, detail, datePicker, settings, nowNext, connected, busy, cached, status, privateTiles,
+                onConnect = { connect(it) },
+                onDay = { day ->
+                    datePicker = false
+                    if (selected != day || schedule == null) execute {
+                        selected = day
+                        schedule = null
+                        fetch()
+                    }
+                },
+                onPicker = { datePicker = true },
+                onTask = { detail = it },
+                onSettings = { settings = true },
+                onHideTiles = {
+                    privateTiles = !privateTiles
+                    setHideTileTitles(this, privateTiles)
+                },
+                onNow = {
+                    nowNext = true
+                    if (selected != LocalDate.now() || schedule == null) execute {
+                        selected = LocalDate.now()
+                        schedule = null
+                        fetch()
+                    }
+                },
+                onBack = { if (detail != null) detail = null else { datePicker = false; settings = false; nowNext = false } },
+                onRefresh = { execute { fetch(it) } },
+                onSignOut = { execute {
+                    schedule = null
+                    connected = false
+                    withContext(Dispatchers.IO) {
+                        oauth.signOut()
+                        planner.clear()
+                    }
+                    settings = false
+                    selected = LocalDate.now()
+                    refreshPlannerTiles(this)
+                    status = "Signed out"
+                } })
+        }
         if (BuildConfig.DEBUG && intent.getBooleanExtra("adb_browser_sign_in", false)) {
             connect(usePhone = false, useDebugBrowser = true)
             return
         }
         execute {
             connected = withContext(Dispatchers.IO) { oauth.signedIn() }
-            if (connected) fetch() else status = "Sign in on your paired phone."
+            if (!connected) {
+                status = "Sign in on your paired phone."
+            } else if (BuildConfig.DEBUG && intent.getBooleanExtra("adb_cache_only", false)) {
+                schedule = withContext(Dispatchers.IO) { planner.cached(selected, ZoneId.systemDefault()) }
+                cached = schedule != null
+                status = if (cached) "offline test" else "No cached schedule"
+            } else {
+                fetch()
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.getStringExtra("tile_destination") == null) return
+        detail = null
+        settings = false
+        datePicker = false
+        nowNext = intent.getStringExtra("tile_destination") == "now"
+        if (selected != LocalDate.now() && connected && !busy) execute {
+            selected = LocalDate.now()
+            schedule = null
+            fetch()
         }
     }
 
@@ -82,9 +146,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private suspend fun fetch(force: Boolean = false) {
-        status = if (force) "Renewing connection…" else "Loading today…"
-        schedule = withContext(Dispatchers.IO) { mcp.today(force) }
+        val day = selected
+        val zone = ZoneId.systemDefault()
+        previousDay = if (day == LocalDate.now(zone)) {
+            withContext(Dispatchers.IO) { planner.cached(day.minusDays(1), zone) }
+        } else null
+        if (schedule == null) schedule = withContext(Dispatchers.IO) { planner.cached(day, zone) }
+        cached = schedule != null
+        status = if (force) "Renewing connection…" else "Refreshing…"
+        schedule = withContext(Dispatchers.IO) { planner.read(day, zone, force) }
         connected = true
+        cached = false
+        if (day == LocalDate.now(zone)) refreshPlannerTiles(this)
         status = if (force) "Session renewed" else "Connected"
     }
 
@@ -111,7 +184,12 @@ class MainActivity : ComponentActivity() {
             }
         }
         status = "Connecting to Structured…"
-        withContext(Dispatchers.IO) { oauth.finish(pending, callback) }
+        withContext(Dispatchers.IO) {
+            planner.clear()
+            oauth.finish(pending, callback)
+        }
+        schedule = null
+        selected = LocalDate.now()
         connected = true
         fetch()
     }
@@ -145,68 +223,4 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    @Composable
-    private fun ConnectionScreen() {
-        MaterialTheme {
-            ScalingLazyColumn(
-                modifier = Modifier.fillMaxSize().background(Color(0xFF100E13)),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                item {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(if (schedule == null) "Structured on Wrist" else "Today",
-                            style = MaterialTheme.typography.titleMedium, color = Color(0xFFF5A0BC),
-                            textAlign = TextAlign.Center)
-                        schedule?.let {
-                            Text(it.day.format(DateTimeFormatter.ofPattern("EEE, MMM d")),
-                                style = MaterialTheme.typography.bodySmall)
-                        }
-                        Text(status, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-                if (schedule?.tasks?.isEmpty() == true) item { Text("Nothing scheduled") }
-                schedule?.tasks?.forEach { task ->
-                    item {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 3.dp)) {
-                            Text(taskLabel(task), color = Color(0xFFBDB2C1), style = MaterialTheme.typography.labelSmall)
-                            Text(task.title, style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-                if (!busy) {
-                    item {
-                        Button(onClick = { if (connected) execute { fetch() } else connect(usePhone = true) }) {
-                            Text(if (connected) "Refresh today" else "Connect Structured")
-                        }
-                    }
-                    if (!connected) {
-                        item {
-                            Button(onClick = { connect(usePhone = false) }) { Text("Use watch browser") }
-                        }
-                    }
-                    if (connected) {
-                        item { Button(onClick = { execute { fetch(force = true) } }) { Text("Test renewal") } }
-                        item {
-                            Button(onClick = {
-                                execute {
-                                    withContext(Dispatchers.IO) { oauth.signOut() }
-                                    schedule = null
-                                    connected = false
-                                    status = "Signed out"
-                                }
-                            }) { Text("Sign out") }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun taskLabel(task: ScheduledTask): String {
-    if (task.allDay) return "All day"
-    val total = task.startHours?.times(60)?.roundToInt() ?: return "Unscheduled"
-    val minute = Math.floorMod(total, 24 * 60)
-    return "%02d:%02d".format(minute / 60, minute % 60)
 }

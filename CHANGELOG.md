@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.0 · Now & Next and tiles
+
+- Added local countdowns, current task progress, free time, overlapping tasks and an in-timeline clock marker.
+- Added Now & Next, Today’s Timeline and Up Next tiles with app destinations, freshness and a title privacy toggle.
+- Verified physical tile rendering and the Now & Next tap-through on Galaxy Watch 7.
+
+## 0.2.0 · Read-only timeline
+
+- Added task colours, symbol fallbacks, duration and completion display, task details, date browsing and Inbox.
+- Added bounded snapshots for offline viewing, freshness and cache clearing on account changes.
+- Verified Galaxy Watch 7 token exchange with desktop-assisted consent and direct live Today reads after an app restart and forced token renewal.
+
 ## 0.1.0 · Native authentication milestone
 
 - Added a standalone Wear OS app with its own application ID, direct Structured OAuth and MCP, a native Today proof screen, secure credential storage and a renewal check. Added a local watch-browser fallback after the first phone-handoff attempt failed to open the phone browser.

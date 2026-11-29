@@ -4,24 +4,20 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.time.ZoneId
 
-internal data class ScheduledTask(val title: String, val startHours: Double?, val allDay: Boolean)
-internal data class DaySchedule(val day: LocalDate, val tasks: List<ScheduledTask>)
-
 internal class StructuredMcp(private val wire: Wire, private val oauth: StructuredOAuth) {
     private val versions = listOf("2025-11-25", "2025-06-18", "2025-03-26")
 
-    suspend fun today(forceRefresh: Boolean = false): DaySchedule {
-        val zone = ZoneId.systemDefault()
+    suspend fun read(day: LocalDate?, zone: ZoneId, forceRefresh: Boolean = false): DaySchedule {
         val grant = oauth.token(forceRefresh)
         return try {
-            readToday(grant.access, zone)
+            callSchedule(grant.access, day, zone)
         } catch (error: AppError) {
             if (error.status != 401 || forceRefresh) throw error
-            readToday(oauth.token(rejected = grant.access).access, zone)
+            callSchedule(oauth.token(rejected = grant.access).access, day, zone)
         }
     }
 
-    private fun readToday(token: String, zone: ZoneId): DaySchedule {
+    private fun callSchedule(token: String, day: LocalDate?, zone: ZoneId): DaySchedule {
         val headers = mutableMapOf("Authorization" to "Bearer $token", "Accept" to "application/json, text/event-stream")
         fun send(method: String, id: Int? = null, params: JSONObject? = null): Reply {
             val rpc = JSONObject().put("jsonrpc", "2.0").put("method", method)
@@ -41,9 +37,19 @@ internal class StructuredMcp(private val wire: Wire, private val oauth: Structur
         headers["MCP-Protocol-Version"] = protocol
         handshake.session?.let { headers["Mcp-Session-Id"] = it }
         send("notifications/initialized")
-        val call = JSONObject().put("name", "get_today")
-            .put("arguments", JSONObject().put("timezone", zone.id))
-        return parseToday(toolPayload(result(send("tools/call", 2, call), 2)))
+        val args = JSONObject()
+        val tool = when (day) {
+            null -> "get_inbox"
+            LocalDate.now(zone) -> "get_today".also { args.put("timezone", zone.id) }
+            else -> "get_tasks_for_day".also { args.put("day", day.toString()).put("timezone", zone.id) }
+        }
+        val call = JSONObject().put("name", tool).put("arguments", args)
+        val payload = toolPayload(result(send("tools/call", 2, call), 2))
+        if (day != null && (payload.optString("day") != day.toString() ||
+            payload.optString("timezone") != zone.id)) {
+            throw AppError("The schedule date changed. Refresh to try again.")
+        }
+        return parseSchedule(payload, day, zone)
     }
 
     private fun result(reply: Reply, id: Int): JSONObject {
@@ -64,15 +70,4 @@ internal fun toolPayload(result: JSONObject): JSONObject {
             ?: throw AppError("Structured omitted its schedule data.")
     }
     throw AppError("Structured omitted its schedule data.")
-}
-
-internal fun parseToday(payload: JSONObject): DaySchedule {
-    val rows = payload.getJSONArray("tasks")
-    val tasks = (0 until rows.length()).map { rows.getJSONObject(it) }
-        .filterNot { it.optBoolean("is_in_inbox") }
-        .map { task ->
-            ScheduledTask(task.getString("title"), task.optDouble("start_time").takeIf { it.isFinite() },
-                task.optBoolean("is_all_day"))
-        }.sortedWith(compareBy({ !it.allDay }, { it.startHours }))
-    return DaySchedule(LocalDate.parse(payload.getString("day")), tasks)
 }

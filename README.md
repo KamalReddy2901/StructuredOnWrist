@@ -1,6 +1,6 @@
 # Structured on Wrist
 
-An unofficial standalone Wear OS companion for Structured. The current milestone validates direct authentication and live Today reads on Galaxy Watch 7. See the [roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md) and [device test checklist](TESTING.md).
+An unofficial standalone Wear OS companion for Structured. Build 0.3.0 provides Today, date browsing, Inbox, task details, cached viewing, and Now & Next with native tiles. On-watch exchange, live reads and renewal succeeded on Galaxy Watch 7 using desktop-assisted consent for development. Regular phone and watch-browser onboarding remain under test. See the [roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md) and [device test checklist](TESTING.md).
 
 ## Build and install
 
@@ -14,6 +14,10 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"
 ```
 
 Open Structured on Wrist, tap **Connect Structured**, and complete authorization in the paired Android phone's browser. If the phone browser fails to open, tap **Use watch browser** and complete consent in the external browser on the watch. **Test renewal** is a milestone diagnostic. Install updates with `-r` to retain the local grant.
+
+## Tiles
+
+Add **Now & Next**, **Today’s Timeline** or **Up Next** from the Wear OS tile carousel. Tiles show the last available snapshot. Refresh Today in the app for new Structured data. Settings can hide task titles on tiles.
 
 ## Phase 0 desktop probe
 

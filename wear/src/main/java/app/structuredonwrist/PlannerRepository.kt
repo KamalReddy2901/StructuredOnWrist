@@ -1,0 +1,54 @@
+package app.structuredonwrist
+
+import android.content.Context
+import android.util.AtomicFile
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONObject
+import java.io.File
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+internal class PlannerRepository(context: Context, private val mcp: StructuredMcp) {
+    private val directory = File(context.noBackupFilesDir, "planner-snapshots")
+    private val mutex = Mutex()
+
+    suspend fun cached(day: LocalDate?, zone: ZoneId): DaySchedule? = mutex.withLock {
+        runCatching {
+            val data = JSONObject(file(day, zone).readFully().decodeToString())
+            val fetchedAt = Instant.parse(data.getString("saved_at"))
+            if (fetchedAt.isBefore(Instant.now().minusSeconds(7 * 86400))) null
+            else parseSchedule(data, day, zone).copy(fetchedAt = fetchedAt)
+        }.getOrNull()
+    }
+
+    suspend fun read(day: LocalDate?, zone: ZoneId, force: Boolean): DaySchedule = mutex.withLock {
+        val snapshot = mcp.read(day, zone, force)
+        runCatching {
+            directory.mkdirs()
+            val file = file(day, zone)
+            val stream = file.startWrite()
+            try {
+                stream.write(snapshot.toCacheJson().toString().encodeToByteArray())
+                file.finishWrite(stream)
+            } catch (error: Exception) {
+                file.failWrite(stream)
+                throw error
+            }
+            directory.listFiles()?.sortedByDescending(File::lastModified)?.drop(12)?.forEach(File::delete)
+        }
+        snapshot
+    }
+
+    suspend fun clear() = mutex.withLock {
+        if (directory.exists() && !directory.deleteRecursively()) {
+            throw AppError("Could not clear stored planner data. Try again.")
+        }
+    }
+
+    private fun file(day: LocalDate?, zone: ZoneId): AtomicFile {
+        val safeZone = zone.id.map { if (it.isLetterOrDigit()) it else '_' }.joinToString("")
+        return AtomicFile(File(directory, "${day ?: "inbox"}-$safeZone.json"))
+    }
+}
