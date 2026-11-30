@@ -1,6 +1,6 @@
 # Structured on Wrist
 
-An unofficial standalone Wear OS companion for Structured. Build 0.6.0 provides Today, date browsing, Inbox, task details, cached viewing, Now & Next tiles and task controls for eligible private tasks. Open a task to review and apply changes. On-watch exchange, live reads and renewal succeeded on Galaxy Watch 7 using desktop-assisted consent for development. Regular phone and watch-browser onboarding remain under test. See the [roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md) and [device test checklist](TESTING.md).
+An unofficial standalone Wear OS companion for Structured. Build 0.7.0 provides Today, date browsing, Inbox, task details, cached viewing, Now & Next tiles and task controls for eligible private tasks. Open a task to review and apply changes. On-watch exchange, live reads and renewal succeeded on Galaxy Watch 7 using desktop-assisted consent for development. Regular phone and watch-browser onboarding remain under test. See the [roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md) and [device test checklist](TESTING.md).
 
 ## Build and install
 

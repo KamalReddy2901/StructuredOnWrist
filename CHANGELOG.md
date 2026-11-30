@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0 · Visual redesign
+
+- Rebuilt the day timeline with a connected rail, task-color medallions, a current-time marker and a progress arc on the active task.
+- Applied the warm dark palette and action hierarchy to the Inbox, countdown, details, editors, settings and tiles.
+
 ## 0.6.0 · Editor, recurring tasks and sync reliability
 
 - Reworked the watch text editor so typing can proceed to review without keeping the keyboard open.

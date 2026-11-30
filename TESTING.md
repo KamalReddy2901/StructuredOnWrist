@@ -52,3 +52,9 @@ Forward Mac TCP port 48765 to the watch's TCP port 48765 with `adb forward --no-
 - On the installed 0.6.0 build, verified recurring completion and reopening on a disposable series. Deleting one occurrence preserved all four later occurrences. Deleting the remaining series from the watch subsequently cleared it, confirmed by a fresh MCP read.
 - The final build passed 34 automated tests, Android lint and APK assembly. Series rescheduling/detachment, arbitrary server-alert editing, reboot/battery testing, and clean non-debug onboarding remain outside these verified results.
 - Created a timed one-off from the day view and deleted it from the watch. On a separate disposable task, chose an icon from Structured's Office catalogue and independently verified the saved icon. Fresh reads confirmed cleanup of both tasks.
+
+## Visual redesign · 0.7.0
+
+- Captured the redesigned timeline, task detail and Now & Next on Galaxy Watch 7 with synthetic tasks. Reviewed the current-time marker, task completion, countdown, title hierarchy and circular layout. The screenshot fixture was removed from the delivered build.
+- Installed 0.7.0 in place on Galaxy Watch 7 and checked that the authenticated timeline reached its current-time marker. The live Now & Next screen showed an in-progress activity during the device smoke test. All 34 unit tests, Android lint and debug APK assembly passed.
+- Tile visuals were built and linted. Physical carousel rendering and enlarged-text and rotary acceptance remain open for this redesign.

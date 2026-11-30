@@ -19,6 +19,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,15 +45,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
+import androidx.wear.compose.foundation.lazy.ScalingLazyColumnDefaults
 import androidx.wear.compose.foundation.lazy.ScalingLazyListState
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
-import androidx.wear.compose.material3.Button
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -63,10 +76,6 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private val ink = Color(0xFF100E13)
-private val blush = Color(0xFFF5A0BC)
-private val fog = Color(0xFFC5BAC8)
-private val paper = Color(0xFFF8F5F9)
 private val shortDate = DateTimeFormatter.ofPattern("EEE, MMM d")
 private val clockLabel = DateTimeFormatter.ofPattern("HH:mm")
 
@@ -91,7 +100,7 @@ internal fun PlannerScreen(
     val openText: (TextPrompt) -> Unit = { prompt = it }
     val listState = key(selected) { rememberScalingLazyListState(initialCenterItemIndex = 0) }
     var positioned by remember(selected) { mutableStateOf(false) }
-    MaterialTheme {
+    WristTheme {
         when {
             prompt != null -> TextEditor(requireNotNull(prompt)) { prompt = null }
             repeating != null -> ScheduleEditor(requireNotNull(repeating), update = { repeating = it },
@@ -120,8 +129,8 @@ internal fun PlannerScreen(
 private fun Welcome(message: String, busy: Boolean, onConnect: (Boolean) -> Unit) {
     Page("Structured on Wrist", message) {
         if (!busy) {
-            item { Button(onClick = { onConnect(true) }) { Text("Connect Structured") } }
-            item { Button(onClick = { onConnect(false) }) { Text("Use watch browser") } }
+            item { WristButton(primary = true, onClick = { onConnect(true) }) { Text("Connect Structured") } }
+            item { WristButton(onClick = { onConnect(false) }) { Text("Use watch browser") } }
         }
     }
 }
@@ -142,7 +151,7 @@ private fun Timeline(
     val rows = remember(tasks, zone, selected, today, now) { timelineRows(tasks, zone, now, selected == today) }
     fun nextIndex(): Int {
         val marker = rows.indexOfFirst { it is TimelineRow.Marker }
-        return if (marker < 0) 0 else marker + 2
+        return if (marker < 0) 0 else marker + 3
     }
     LaunchedEffect(selected, schedule?.day, tasks.isNotEmpty()) {
         if (selected == today && tasks.isNotEmpty() && !positioned) {
@@ -153,13 +162,14 @@ private fun Timeline(
     val label = when (selected) {
         null -> "Inbox"
         today -> "Today"
-        else -> selected.format(shortDate)
+        else -> selected.format(DateTimeFormatter.ofPattern("EEEE"))
     }
     ScalingLazyColumn(
         modifier = Modifier.fillMaxSize().background(ink),
         state = state,
+        scalingParams = ScalingLazyColumnDefaults.scalingParams(edgeScale = 0.92f),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(7.dp)
+        verticalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         item {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -175,91 +185,141 @@ private fun Timeline(
         }
         if (selected != null) {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(vertical = 4.dp)) {
                     DayButton("‹", "Previous day", !busy) { onDay(selected.minusDays(1)) }
-                    Button(enabled = !busy, onClick = onPicker) { Text("Date") }
+                    WristButton(enabled = !busy, onClick = onPicker, compact = true, modifier = Modifier.semantics { contentDescription = "Choose date" }) {
+                        Text(selected.format(DateTimeFormatter.ofPattern("MMM d")))
+                    }
                     DayButton("›", "Next day", !busy) { onDay(selected.plusDays(1)) }
                 }
             }
+            item { Spacer(Modifier.heightIn(min = 6.dp)) }
         }
-        rows.forEach { row ->
+        rows.forEachIndexed { index, row ->
             item(key = row.key) {
+                val lead = selected != null && index > 0
+                val trail = selected != null && index < rows.lastIndex
                 when (row) {
-                    is TimelineRow.Task -> TaskCard(row.value, zone, onTask, now.takeIf { selected == today })
-                    is TimelineRow.Gap -> Text("Free time · ${row.minutes} min", color = fog,
-                        style = MaterialTheme.typography.labelSmall)
-                    is TimelineRow.Marker -> Text("Now · ${clockLabel.format(now.atZone(zone))}", color = blush,
-                        style = MaterialTheme.typography.labelMedium)
+                    is TimelineRow.Task -> TaskCard(row.value, zone, onTask, now.takeIf { selected == today }, lead, trail)
+                    is TimelineRow.Gap -> TimelineAnnotation("Free time · ${row.minutes} min", lead, trail)
+                    is TimelineRow.Marker -> TimelineAnnotation("Now · ${clockLabel.format(now.atZone(zone))}", lead, trail, true)
                 }
             }
         }
         if (schedule != null && tasks.isEmpty()) {
-            item { Text(if (selected == null) "Inbox is empty" else "Nothing scheduled", color = fog) }
-        }
-        if (selected != null) {
-            if (selected == today && tasks.isNotEmpty()) {
-                item { Button(onClick = { jobs.launch { state.scrollToItem(nextIndex()) } }) { Text("Jump to now") } }
+            item {
+                Text(if (selected == null) "Inbox is empty" else "Nothing scheduled",
+                    color = fog, modifier = Modifier.padding(vertical = 12.dp))
             }
         }
+        if (connected) item {
+            WristButton(primary = true, enabled = !busy, onClick = {
+                if (selected == null) openText(TextPrompt("New Inbox task", "", false, onCreateTask))
+                else onScheduleTask(selected, null)
+            }) { Text(if (selected == null) "+  New task" else "+  New timed task") }
+        }
+        item { Spacer(Modifier.heightIn(min = 8.dp)) }
         item {
-            Button(enabled = !busy, onClick = { onDay(if (selected == null) today else null) }) {
-                Text(if (selected == null) "Today" else "Inbox")
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                WristButton(compact = true, enabled = !busy,
+                    onClick = { onDay(if (selected == null) today else null) }) {
+                    Text(if (selected == null) "Today" else "Inbox")
+                }
+                WristButton(compact = true, enabled = !busy, onClick = onNow) { Text("Now & Next") }
             }
         }
         if (selected != null && selected != today) {
-            item { Button(enabled = !busy, onClick = { onDay(today) }) { Text("Today") } }
+            item { WristButton(enabled = !busy, onClick = { onDay(today) }) { Text("Today") } }
         }
-        item {
-            Button(enabled = !busy, onClick = { if (connected) onRefresh(false) else onConnect(true) }) {
-                Text(if (connected) "Refresh" else "Reconnect")
-            }
-        }
-        if (selected == null && connected) item {
-            Button(enabled = !busy, onClick = {
-                openText(TextPrompt("New Inbox task", "", false, onCreateTask))
-            }) { Text("New task") }
+        if (selected == today && tasks.isNotEmpty()) {
+            item { WristButton(onClick = { jobs.launch { state.scrollToItem(nextIndex()) } }) { Text("Jump to now") } }
         }
         if (selected != null && connected) {
-            item { Button(enabled = !busy, onClick = { onScheduleTask(selected, null) }) { Text("New timed task") } }
             item {
-                Button(enabled = !busy, onClick = { onScheduleTask(selected, RepeatPattern.WEEKLY) }) {
+                WristButton(enabled = !busy, onClick = { onScheduleTask(selected, RepeatPattern.WEEKLY) }) {
                     Text("New repeating task")
                 }
             }
         }
-        item { Button(enabled = !busy, onClick = onNow) { Text("Now & Next") } }
-        item { Button(enabled = !busy, onClick = onSettings) { Text("Settings") } }
+        item {
+            WristButton(enabled = !busy, onClick = { if (connected) onRefresh(false) else onConnect(true) }) {
+                Text(if (connected) "Refresh" else "Reconnect")
+            }
+        }
+        item { WristButton(enabled = !busy, onClick = onSettings) { Text("Settings") } }
     }
 }
 
 @Composable
 private fun DayButton(label: String, description: String, enabled: Boolean, click: () -> Unit) {
-    Button(onClick = click, enabled = enabled, modifier = Modifier.semantics { contentDescription = description }) {
+    WristButton(onClick = click, enabled = enabled, compact = true, modifier = Modifier.semantics { contentDescription = description }) {
         Text(label)
     }
 }
 
 @Composable
-private fun TaskCard(task: ScheduledTask, zone: ZoneId, edit: (ScheduledTask) -> Unit, now: Instant? = null) {
+private fun TaskCard(
+    task: ScheduledTask, zone: ZoneId, edit: (ScheduledTask) -> Unit, now: Instant? = null,
+    lead: Boolean = false, trail: Boolean = false
+) {
     val accent = taskColor(task.color)
-    Column(
-        Modifier.fillMaxWidth(0.87f).clip(RoundedCornerShape(17.dp))
-            .background(androidx.compose.ui.graphics.lerp(Color(0xFF1C1920), accent, 0.18f))
-            .clickable { edit(task) }.padding(horizontal = 13.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        Text("${taskIcon(task.symbol)}  ${timeLabel(task, zone)}", color = accent,
-            style = MaterialTheme.typography.labelSmall)
-        Text(task.title, color = paper, style = MaterialTheme.typography.bodyMedium)
-        if (task.completedAt != null) Text("✓ Completed", color = fog, style = MaterialTheme.typography.labelSmall)
-        else if (task.recurring) Text("Repeats", color = fog, style = MaterialTheme.typography.labelSmall)
-        if (now != null && task.completedAt == null) {
-            val start = task.startIn(zone)
-            val end = task.endIn(zone)
-            if (start != null && end != null && now >= start && now < end) {
-                LinearProgressIndicator(progress = { TimedActivity(task, start, end).progress(now) },
-                    modifier = Modifier.fillMaxWidth())
+    val done = task.completedAt != null
+    val start = task.startIn(zone)
+    val end = task.endIn(zone)
+    val active = !done && now != null && start != null && end != null && now >= start && now < end
+    val progress = if (active) TimedActivity(task, requireNotNull(start), requireNotNull(end)).progress(requireNotNull(now)) else null
+    TimelineTrack(lead, trail) {
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 3.dp)
+                .clip(RoundedCornerShape(24.dp)).clickable(role = Role.Button) { edit(task) },
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TaskMedallion(taskIcon(task.symbol), accent, progress = progress, done = done)
+            Spacer(Modifier.width(6.dp))
+            Column(
+                Modifier.weight(1f).clip(RoundedCornerShape(13.dp))
+                    .background(lerp(ink, accent, if (active) 0.28f else if (done) 0.09f else 0.17f))
+                    .heightIn(min = 49.dp).padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.Center
+            ) {
+                val meta = if (active) "${countdown(requireNotNull(now), requireNotNull(end))} left"
+                    else timeLabel(task, zone) + if (!done && task.recurring) "  ↻" else ""
+                Text(meta, color = if (done) fog else accent, style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(task.title, color = if (done) fog else paper, style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    textDecoration = if (done) TextDecoration.LineThrough else TextDecoration.None)
             }
+        }
+    }
+}
+
+@Composable
+private fun TimelineTrack(lead: Boolean, trail: Boolean, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxWidth(0.87f)) {
+        if (lead || trail) Canvas(Modifier.matchParentSize()) {
+            val x = 17.dp.toPx()
+            drawLine(rail, Offset(x, if (lead) 0f else size.height / 2),
+                Offset(x, if (trail) size.height else size.height / 2), strokeWidth = 2.dp.toPx())
+        }
+        content()
+    }
+}
+
+@Composable
+private fun TimelineAnnotation(label: String, lead: Boolean, trail: Boolean, current: Boolean = false) {
+    TimelineTrack(lead, trail) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(34.dp, 21.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(if (current) 9.dp else 5.dp).background(if (current) blush else rail, CircleShape))
+            }
+            if (current) {
+                Spacer(Modifier.width(6.dp).heightIn(min = 2.dp).background(blush))
+            } else Spacer(Modifier.width(6.dp))
+            Text(label, color = if (current) blush else fog,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = if (current) FontWeight.Bold else FontWeight.Normal)
         }
     }
 }
@@ -294,7 +354,7 @@ private fun NowNext(
                 Text(countdown(now, current.end), style = MaterialTheme.typography.displayMedium, color = blush)
             }
             item {
-                LinearProgressIndicator(progress = { current.progress(now) }, modifier = Modifier.fillMaxWidth(0.66f))
+                LinearProgressIndicator(progress = { current.progress(now) }, modifier = Modifier.fillMaxWidth(0.60f))
             }
             item { TaskCard(current.task, zone, open) }
             if (overview.active.size > 1) {
@@ -310,7 +370,7 @@ private fun NowNext(
             }
             item { TaskCard(next.task, zone, open) }
         } else if (current != null) item { Text("Nothing after this", color = fog) }
-        item { Button(onClick = back) { Text("Today") } }
+        item { WristButton(onClick = back) { Text("Today") } }
     }
 }
 
@@ -335,11 +395,13 @@ private fun Detail(
     if (colors) {
         Page("Task colour", null) {
             for (color in listOf("day", "dawn", "sunshine", "nature", "night", "forest", "twilight", "midnight")) item {
-                Button(onClick = { colors = false; review(TaskAction.Color(color)) }) {
-                    Text(color.replaceFirstChar(Char::uppercase), color = taskColor(color))
+                WristButton(onClick = { colors = false; review(TaskAction.Color(color)) }) {
+                    Box(Modifier.size(16.dp).background(taskColor(color), CircleShape))
+                    Spacer(Modifier.width(8.dp))
+                    Text(color.replaceFirstChar(Char::uppercase))
                 }
             }
-            item { Button(onClick = { colors = false }) { Text("Cancel") } }
+            item { WristButton(onClick = { colors = false }) { Text("Cancel") } }
         }
         return
     }
@@ -355,56 +417,64 @@ private fun Detail(
     }
     val editable = task.canEdit() && !needsRefresh
     val occurrenceEditable = task.canEditOccurrence(zone) && !needsRefresh
-    Page(task.title, "${taskIcon(task.symbol)}  ${timeLabel(task, zone)}") {
+    val accent = taskColor(task.color)
+    Page(task.title, timeLabel(task, zone), accent = accent, emblem = {
+        TaskMedallion(taskIcon(task.symbol), accent, done = task.completedAt != null)
+    }) {
         status?.let {
             item { Text(it, color = blush, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(0.81f)) }
         }
-        if (needsRefresh) item { Button(enabled = !busy, onClick = refresh) { Text("Refresh task") } }
+        if (needsRefresh) item { WristButton(enabled = !busy, onClick = refresh) { Text("Refresh task") } }
         if (editable || occurrenceEditable) item {
             val done = task.completedAt != null
-            Button(enabled = !busy, onClick = { review(TaskAction.Completion(!done)) }) {
+            WristButton(primary = !done, enabled = !busy, onClick = { review(TaskAction.Completion(!done)) }) {
                 Text(if (occurrenceEditable) {
                     if (done) "Reopen occurrence" else "Complete occurrence"
                 } else if (done) "Reopen task" else "Complete task")
             }
         }
-        task.day?.let { item { Text(it.format(shortDate), color = fog) } }
-        if (task.duration > 0 && !task.inInbox && !task.allDay) item { Text("${task.duration} min", color = fog) }
+        val timing = listOfNotNull(task.day?.format(shortDate),
+            "${task.duration} min".takeIf { task.duration > 0 && !task.inInbox && !task.allDay })
+        if (timing.isNotEmpty()) item {
+            Text(timing.joinToString(" · "), color = fog, style = MaterialTheme.typography.labelMedium)
+        }
         if (task.completedAt != null) item { Text("✓ Completed") }
         if (task.recurring) item { Text("Repeating task", color = fog) }
         if (task.imported) item { Text("Imported calendar event", color = fog) }
         if (task.shared) item { Text("Shared task", color = fog) }
         if (editable && !task.allDay) {
+            item { SectionLabel("Schedule") }
             if (task.startIn(zone) != null) {
                 item {
-                    Button(enabled = !busy, onClick = { review(TaskAction.Delay(10)) }) { Text("Delay 10 min") }
+                    WristButton(enabled = !busy, onClick = { review(TaskAction.Delay(10)) }) { Text("Delay 10 min") }
                 }
                 if (task.duration <= 1424) item {
-                    Button(enabled = !busy, onClick = { review(TaskAction.Extend(15)) }) { Text("Add 15 min") }
+                    WristButton(enabled = !busy, onClick = { review(TaskAction.Extend(15)) }) { Text("Add 15 min") }
                 }
                 item {
-                    Button(enabled = !busy, onClick = { review(TaskAction.MoveToInbox) }) { Text("Move to Inbox") }
+                    WristButton(enabled = !busy, onClick = { review(TaskAction.MoveToInbox) }) { Text("Move to Inbox") }
                 }
                 item {
-                    Button(enabled = !busy, onClick = { adjusting = true }) { Text("More time options") }
+                    WristButton(enabled = !busy, onClick = { adjusting = true }) { Text("More time options") }
                 }
             }
             item {
-                Button(enabled = !busy, onClick = { scheduling = true }) {
+                WristButton(enabled = !busy, onClick = { scheduling = true }) {
                     Text(if (task.inInbox) "Schedule task" else "Reschedule")
                 }
             }
         }
+        if (!task.note.isNullOrBlank()) item { SectionLabel("Note") }
         task.note?.lineSequence()?.filter { it.isNotBlank() }?.forEach { note ->
             item { Text(note, color = paper, modifier = Modifier.fillMaxWidth(0.83f)) }
         }
         if (task.subtasks.isNotEmpty()) {
-            item { Text("Subtasks", color = blush) }
+            item { SectionLabel("Subtasks") }
             task.subtasks.forEach { subtask ->
                 item {
                     val label = "${if (subtask.completedAt != null) "✓" else "○"}  ${subtask.title}"
                     if (editable && subtask.id != null) {
-                        Button(enabled = !busy, onClick = {
+                        WristButton(enabled = !busy, onClick = {
                             review(TaskAction.SubtaskCompletion(subtask.id, subtask.completedAt == null))
                         }, modifier = Modifier.fillMaxWidth(0.83f)) { Text(label) }
                     } else {
@@ -414,40 +484,41 @@ private fun Detail(
             }
         }
         if (editable) {
-            item { Button(enabled = !busy, onClick = {
+            item { SectionLabel("Edit task") }
+            item { WristButton(enabled = !busy, onClick = {
                 openText(TextPrompt("Rename task", task.title, false) { review(TaskAction.Rename(it)) })
             }) { Text("Rename") } }
-            item { Button(enabled = !busy, onClick = {
+            item { WristButton(enabled = !busy, onClick = {
                 openText(TextPrompt("Edit note", task.note.orEmpty(), true) { review(TaskAction.Note(it)) })
             }) { Text("Edit note") } }
-            item { Button(enabled = !busy, onClick = {
+            item { WristButton(enabled = !busy, onClick = {
                 openText(TextPrompt("New subtask", "", false) { review(TaskAction.AddSubtask(it)) })
             }) { Text("Add subtask") } }
-            item { Button(enabled = !busy, onClick = { colors = true }) { Text("Change colour") } }
-            item { Button(enabled = !busy, onClick = { symbols = true }) { Text("Change task icon") } }
+            item { WristButton(enabled = !busy, onClick = { colors = true }) { Text("Change colour") } }
+            item { WristButton(enabled = !busy, onClick = { symbols = true }) { Text("Change task icon") } }
             if (task.startIn(zone) != null) item {
-                Button(enabled = !busy, onClick = { review(TaskAction.StartAlert(true)) }) { Text("Set Structured start alert") }
+                WristButton(enabled = !busy, onClick = { review(TaskAction.StartAlert(true)) }) { Text("Set Structured start alert") }
             }
             if (task.alertTypes.isNotEmpty()) item {
-                Button(enabled = !busy, onClick = { review(TaskAction.StartAlert(false)) }) { Text("Clear Structured alerts") }
+                WristButton(enabled = !busy, onClick = { review(TaskAction.StartAlert(false)) }) { Text("Clear Structured alerts") }
             }
-            item { Button(enabled = !busy, onClick = { review(TaskAction.Delete) }) { Text("Delete task") } }
+            item { WristButton(destructive = true, enabled = !busy, onClick = { review(TaskAction.Delete) }) { Text("Delete task") } }
         }
         if (occurrenceEditable) {
-            item { Button(enabled = !busy, onClick = { review(TaskAction.Delete) }) { Text("Delete this occurrence") } }
+            item { WristButton(destructive = true, enabled = !busy, onClick = { review(TaskAction.Delete) }) { Text("Delete this occurrence") } }
             item {
-                Button(enabled = !busy, onClick = { review(TaskAction.DeleteSeries(SeriesDeletionScope.FROM_THIS_DAY)) }) {
+                WristButton(destructive = true, enabled = !busy, onClick = { review(TaskAction.DeleteSeries(SeriesDeletionScope.FROM_THIS_DAY)) }) {
                     Text("Delete from this date")
                 }
             }
             item {
-                Button(enabled = !busy, onClick = { review(TaskAction.DeleteSeries(SeriesDeletionScope.ENTIRE_SERIES)) }) {
+                WristButton(destructive = true, enabled = !busy, onClick = { review(TaskAction.DeleteSeries(SeriesDeletionScope.ENTIRE_SERIES)) }) {
                     Text("Delete entire series")
                 }
             }
         }
         task.alertTypes.forEach { alert -> item { Text("Reminder · $alert", color = fog) } }
-        item { Button(enabled = !busy, onClick = onBack) { Text("Back") } }
+        item { WristButton(enabled = !busy, onClick = onBack) { Text("Back") } }
     }
 }
 
@@ -473,35 +544,35 @@ private fun ScheduleEditor(
             if (draft.pattern != null) item {
                 Text(draft.endDay?.let { "Through ${it.format(shortDate)}" } ?: "No end date", color = fog)
             }
-            item { Button(onClick = { create(draft) }) { Text(if (draft.pattern == null) "Create task" else "Create series") } }
-            item { Button(onClick = { confirming = false }) { Text("Back") } }
+            item { WristButton(primary = true, onClick = { create(draft) }) { Text(if (draft.pattern == null) "Create task" else "Create series") } }
+            item { WristButton(onClick = { confirming = false }) { Text("Back") } }
         }
         return
     }
     Page(if (draft.pattern == null) "Schedule task" else "Repeat schedule", draft.title) {
         val pattern = draft.pattern
         if (pattern != null) item {
-            Button(onClick = {
+            WristButton(onClick = {
                 val patterns = RepeatPattern.entries
                 update(draft.copy(pattern = patterns[(pattern.ordinal + 1) % patterns.size]))
             }) { Text(pattern.label) }
         }
-        item { Button(onClick = { choosingTime = true }) { Text("Choose start time") } }
+        item { WristButton(onClick = { choosingTime = true }) { Text("Choose start time") } }
         item {
             val durations = listOf(10, 15, 20, 30, 45, 60)
-            Button(onClick = { update(draft.copy(duration = durations[(durations.indexOf(draft.duration) + 1) % durations.size])) }) {
+            WristButton(onClick = { update(draft.copy(duration = durations[(durations.indexOf(draft.duration) + 1) % durations.size])) }) {
                 Text("${draft.duration} min")
             }
         }
         if (pattern != null) item {
-            Button(onClick = {
+            WristButton(onClick = {
                 val first = draft.starts.toLocalDate()
                 val ends = listOf(first.plusWeeks(1), first.plusWeeks(4), first.plusMonths(3), null)
                 update(draft.copy(endDay = ends[(ends.indexOf(draft.endDay) + 1) % ends.size]))
             }) { Text(draft.endDay?.let { "Ends ${it.format(shortDate)}" } ?: "No end date") }
         }
-        item { Button(onClick = { confirming = true }) { Text(if (pattern == null) "Review task" else "Review series") } }
-        item { Button(onClick = back) { Text("Cancel") } }
+        item { WristButton(onClick = { confirming = true }) { Text(if (pattern == null) "Review task" else "Review series") } }
+        item { WristButton(onClick = back) { Text("Cancel") } }
     }
 }
 
@@ -527,7 +598,7 @@ private fun SymbolPicker(load: suspend (String) -> List<String>, select: (String
         if (category == null) {
             for (name in listOf("Office", "School", "Activities", "Health", "Food & Drinks", "Household",
                 "Transport", "Nature", "Digital & Apps", "Symbols")) item {
-                Button(onClick = { category = name }) { Text(name) }
+                WristButton(onClick = { category = name }) { Text(name) }
             }
         } else {
             val choices = codes
@@ -536,11 +607,11 @@ private fun SymbolPicker(load: suspend (String) -> List<String>, select: (String
                 choices == null -> item { Text("Loading icons…") }
                 choices.isEmpty() -> item { Text("No icons available.") }
                 else -> choices.forEach { code ->
-                    item { Button(onClick = { select(code) }) { Text("${taskIcon(code)}  $code") } }
+                    item { WristButton(onClick = { select(code) }) { Text("${taskIcon(code)}  $code") } }
                 }
             }
         }
-        item { Button(onClick = { if (category == null) back() else category = null }) { Text("Back") } }
+        item { WristButton(onClick = { if (category == null) back() else category = null }) { Text("Back") } }
     }
 }
 
@@ -549,12 +620,12 @@ private fun AdjustTime(duration: Int, select: (TaskAction) -> Unit, back: () -> 
     val amounts = listOf(5, 10, 15, 30)
     Page("Adjust time", null) {
         for (minutes in amounts) item {
-            Button(onClick = { select(TaskAction.Delay(minutes)) }) { Text("Delay $minutes min") }
+            WristButton(onClick = { select(TaskAction.Delay(minutes)) }) { Text("Delay $minutes min") }
         }
         for (minutes in amounts.filter { duration + it <= 1439 }) item {
-            Button(onClick = { select(TaskAction.Extend(minutes)) }) { Text("Add $minutes min") }
+            WristButton(onClick = { select(TaskAction.Extend(minutes)) }) { Text("Add $minutes min") }
         }
-        item { Button(onClick = back) { Text("Back") } }
+        item { WristButton(onClick = back) { Text("Back") } }
     }
 }
 
@@ -586,18 +657,18 @@ private fun EditDateTime(initial: LocalDateTime, choose: (LocalDateTime) -> Unit
                 DayButton("+1 min", "One minute later", true) { stamp = stamp.plusMinutes(1) }
             }
         }
-        item { Button(onClick = { choose(stamp) }) { Text("Review time") } }
+        item { WristButton(primary = true, onClick = { choose(stamp) }) { Text("Review time") } }
         item {
-            Button(onClick = {
+            WristButton(onClick = {
                 choose(LocalDateTime.now().withSecond(0).withNano(0))
             }) { Text("Start now") }
         }
         item {
-            Button(onClick = {
+            WristButton(onClick = {
                 choose(LocalDate.now().plusDays(1).atTime(stamp.toLocalTime()))
             }) { Text("Move to tomorrow") }
         }
-        item { Button(onClick = cancel) { Text("Cancel") } }
+        item { WristButton(onClick = cancel) { Text("Cancel") } }
     }
 }
 
@@ -657,8 +728,10 @@ private fun ReviewEdit(edit: TaskEdit, apply: () -> Unit, cancel: () -> Unit) {
                     textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(0.81f))
             }
         }
-        item { Button(onClick = apply) { Text("Apply change") } }
-        item { Button(onClick = cancel) { Text("Cancel") } }
+        item { WristButton(onClick = apply,
+            primary = edit.action != TaskAction.Delete && edit.action !is TaskAction.DeleteSeries,
+            destructive = edit.action == TaskAction.Delete || edit.action is TaskAction.DeleteSeries) { Text("Apply change") } }
+        item { WristButton(onClick = cancel) { Text("Cancel") } }
     }
 }
 
@@ -678,9 +751,9 @@ private fun ChooseDate(initial: LocalDate, choose: (LocalDate?) -> Unit, back: (
                 DayButton("+1 w", "One week later", true) { date = date.plusWeeks(1) }
             }
         }
-        item { Button(onClick = { choose(date) }) { Text("Show date") } }
-        item { Button(onClick = { choose(LocalDate.now()) }) { Text("Today") } }
-        item { Button(onClick = back) { Text("Cancel") } }
+        item { WristButton(primary = true, onClick = { choose(date) }) { Text("Show date") } }
+        item { WristButton(onClick = { choose(LocalDate.now()) }) { Text("Today") } }
+        item { WristButton(onClick = back) { Text("Cancel") } }
     }
 }
 
@@ -693,65 +766,72 @@ private fun Settings(
     var confirming by remember { mutableStateOf(false) }
     if (confirming) {
         Page("Sign out?", "This clears the watch’s cached schedule.") {
-            item { Button(onClick = signOut) { Text("Sign out") } }
-            item { Button(onClick = { confirming = false }) { Text("Cancel") } }
+            item { WristButton(onClick = signOut) { Text("Sign out") } }
+            item { WristButton(onClick = { confirming = false }) { Text("Cancel") } }
         }
         return
     }
-    Page("Settings", message) {
+    Page("Settings", message.takeUnless { it == "Connected" }) {
+        item { SectionLabel("Sync") }
         schedule?.let {
             item {
                 Text("Last sync · ${clockLabel.format(it.fetchedAt.atZone(it.zone))}", color = fog,
                     style = MaterialTheme.typography.labelSmall)
             }
         }
-        item { Button(enabled = !busy, onClick = { refresh(false) }) { Text("Refresh") } }
+        item { WristButton(enabled = !busy, onClick = { refresh(false) }) { Text("Refresh") } }
         item {
             val rates = listOf(30, 60, 120, 0)
-            Button(onClick = { onOptions(options.copy(syncMinutes = rates[(rates.indexOf(options.syncMinutes) + 1) % rates.size])) }) {
+            WristButton(onClick = { onOptions(options.copy(syncMinutes = rates[(rates.indexOf(options.syncMinutes) + 1) % rates.size])) }) {
                 Text(if (options.syncMinutes == 0) "Background sync off" else "Sync every ${options.syncMinutes} min")
             }
         }
+        item { SectionLabel("Reminders") }
         item {
-            Button(onClick = { onOptions(options.copy(reminders = !options.reminders)) }) {
+            WristButton(onClick = { onOptions(options.copy(reminders = !options.reminders)) }) {
                 Text(if (options.reminders) "Watch reminders on" else "Watch reminders off")
             }
         }
         if (options.reminders) {
             item { Text("Turn off watch reminders if Structured already sends alerts here.", color = fog, modifier = Modifier.fillMaxWidth(0.82f)) }
-            item { Button(onClick = { onOptions(options.copy(start = !options.start)) }) { Text(if (options.start) "Start alerts on" else "Start alerts off") } }
+            item { WristButton(onClick = { onOptions(options.copy(start = !options.start)) }) { Text(if (options.start) "Start alerts on" else "Start alerts off") } }
             item {
                 val offsets = listOf(0, 5, 10, 15, 30)
-                Button(onClick = { onOptions(options.copy(advance = offsets[(offsets.indexOf(options.advance) + 1) % offsets.size])) }) {
+                WristButton(onClick = { onOptions(options.copy(advance = offsets[(offsets.indexOf(options.advance) + 1) % offsets.size])) }) {
                     Text(if (options.advance == 0) "Advance alerts off" else "Alert ${options.advance} min early")
                 }
             }
-            item { Button(onClick = { onOptions(options.copy(nearFinish = !options.nearFinish)) }) { Text(if (options.nearFinish) "Near-end alerts on" else "Near-end alerts off") } }
-            item { Button(onClick = { onOptions(options.copy(transition = !options.transition)) }) {
+            item { WristButton(onClick = { onOptions(options.copy(nearFinish = !options.nearFinish)) }) { Text(if (options.nearFinish) "Near-end alerts on" else "Near-end alerts off") } }
+            item { WristButton(onClick = { onOptions(options.copy(transition = !options.transition)) }) {
                 Text(if (options.transition) "Transition alerts on" else "Transition alerts off")
             } }
-            item { Button(onClick = { onOptions(options.copy(finish = !options.finish)) }) { Text(if (options.finish) "End alerts on" else "End alerts off") } }
-            item { Button(onClick = { onOptions(options.copy(quiet = !options.quiet)) }) { Text(if (options.quiet) "Quiet 22:00–07:00" else "Quiet hours off") } }
-            item { Button(onClick = { onOptions(options.copy(privateAlerts = !options.privateAlerts)) }) { Text(if (options.privateAlerts) "Hide alert titles" else "Show alert titles") } }
-            item { Button(onClick = { onOptions(options.copy(vibrate = !options.vibrate)) }) { Text(if (options.vibrate) "Vibration on" else "Vibration off") } }
+            item { WristButton(onClick = { onOptions(options.copy(finish = !options.finish)) }) { Text(if (options.finish) "End alerts on" else "End alerts off") } }
+            item { WristButton(onClick = { onOptions(options.copy(quiet = !options.quiet)) }) { Text(if (options.quiet) "Quiet 22:00–07:00" else "Quiet hours off") } }
+            item { WristButton(onClick = { onOptions(options.copy(privateAlerts = !options.privateAlerts)) }) { Text(if (options.privateAlerts) "Hide alert titles" else "Show alert titles") } }
+            item { WristButton(onClick = { onOptions(options.copy(vibrate = !options.vibrate)) }) { Text(if (options.vibrate) "Vibration on" else "Vibration off") } }
         }
-        item { Button(onClick = hideTitles) { Text(if (privateTiles) "Show tile titles" else "Hide tile titles") } }
+        item { SectionLabel("Tile privacy") }
+        item { WristButton(onClick = hideTitles) { Text(if (privateTiles) "Show tile titles" else "Hide tile titles") } }
         if (BuildConfig.DEBUG) item {
-            Button(enabled = !busy, onClick = { refresh(true) }) { Text("Test renewal") }
+            WristButton(enabled = !busy, onClick = { refresh(true) }) { Text("Test renewal") }
         }
-        item { Button(enabled = !busy, onClick = { confirming = true }) { Text("Sign out") } }
-        item { Button(onClick = back) { Text("Back") } }
+        item { SectionLabel("Account") }
+        item { WristButton(enabled = !busy, onClick = { confirming = true }) { Text("Sign out") } }
+        item { WristButton(onClick = back) { Text("Back") } }
     }
 }
 
 @Composable
-private fun Heading(title: String, subtitle: String?) {
-    Text(title, style = MaterialTheme.typography.titleMedium, color = blush, textAlign = TextAlign.Center)
+private fun Heading(title: String, subtitle: String?, accent: Color = blush) {
+    Text(title, style = MaterialTheme.typography.titleLarge, color = accent, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
     subtitle?.let { Text(it, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, color = fog) }
 }
 
 @Composable
-private fun Page(title: String, subtitle: String?, content: ScalingLazyListScope.() -> Unit) {
+private fun Page(
+    title: String, subtitle: String?, accent: Color = blush, emblem: (@Composable () -> Unit)? = null,
+    content: ScalingLazyListScope.() -> Unit
+) {
     ScalingLazyColumn(
         state = rememberScalingLazyListState(initialCenterItemIndex = 0),
         modifier = Modifier.fillMaxSize().background(ink),
@@ -759,8 +839,11 @@ private fun Page(title: String, subtitle: String?, content: ScalingLazyListScope
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
-            Column(Modifier.fillMaxWidth(0.82f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Heading(title, subtitle)
+            Column(Modifier.fillMaxWidth(0.79f).padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                emblem?.invoke()
+                Heading(title, subtitle, accent)
             }
         }
         content()
@@ -823,7 +906,7 @@ private fun timeLabel(task: ScheduledTask, zone: ZoneId): String {
 
 internal fun taskColor(value: String?): Color {
     val named = when (value?.lowercase()) {
-        "day", "classic" -> 0xFFF5A0BC
+        "day", "classic" -> 0xFFFFA99F
         "dawn" -> 0xFFFFB899
         "sunshine" -> 0xFFFFD47D
         "nature" -> 0xFF9CD8AD
@@ -836,7 +919,8 @@ internal fun taskColor(value: String?): Color {
     if (named != null) return Color(named)
     val raw = value?.takeIf { it.matches(Regex("#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})")) } ?: return blush
     val rgb = if (raw.length == 4) raw.drop(1).map { "$it$it" }.joinToString("") else raw.drop(1)
-    return androidx.compose.ui.graphics.lerp(Color(0xFF000000 or rgb.toLong(16)), Color.White, 0.24f)
+    val accent = lerp(Color(0xFF000000 or rgb.toLong(16)), Color.White, 0.24f)
+    return if (accent.luminance() < 0.38f) lerp(accent, paper, 0.62f) else accent
 }
 
 internal fun taskIcon(symbol: String?): String = when {
@@ -880,7 +964,7 @@ private fun TextEditor(prompt: TextPrompt, close: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterVertically)
     ) {
         Heading(prompt.title, null)
-        Button(onClick = ::submit, enabled = valid) { Text("Continue") }
+        WristButton(onClick = ::submit, primary = true, enabled = valid) { Text("Continue") }
         BasicTextField(
             value = value,
             onValueChange = { value = it.take(if (prompt.note) 4000 else 240) },
@@ -891,7 +975,7 @@ private fun TextEditor(prompt: TextPrompt, close: () -> Unit) {
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { submit() }),
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF27232B)).padding(12.dp)
+                .background(panel).heightIn(min = 48.dp).padding(12.dp)
                 .semantics { contentDescription = "Task text" }
                 .onPreviewKeyEvent { event ->
                     if (event.key == Key.Enter && !event.isShiftPressed && valid) {
@@ -906,6 +990,6 @@ private fun TextEditor(prompt: TextPrompt, close: () -> Unit) {
                 }
             }
         )
-        Button(onClick = ::finish) { Text("Cancel") }
+        WristButton(onClick = ::finish) { Text("Cancel") }
     }
 }

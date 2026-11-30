@@ -146,17 +146,29 @@ abstract class PlannerTile : TileService() {
             .setOnClick(ActionBuilders.LaunchAction.Builder().setAndroidActivity(activity).build()).build()
         val card = LayoutElementBuilders.Column.Builder().setWidth(dp(155f))
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
-        card.addContent(tileText(TileLine(view.label, PINK, 15f)))
+        card.addContent(tileText(TileLine(view.label, blush.toArgb(), 15f)))
         card.addContent(LayoutElementBuilders.Spacer.Builder().setHeight(dp(6f)).build())
         lines.forEach { line ->
-            card.addContent(tileText(line))
+            if (line.maxLines > 1) {
+                card.addContent(LayoutElementBuilders.Box.Builder().setWidth(expand())
+                    .setModifiers(ModifiersBuilders.Modifiers.Builder()
+                        .setPadding(ModifiersBuilders.Padding.Builder()
+                            .setStart(dp(7f)).setEnd(dp(7f)).setTop(dp(4f)).setBottom(dp(4f)).build())
+                        .setBackground(ModifiersBuilders.Background.Builder()
+                            .setColor(argb(panel.toArgb()))
+                            .setCorner(ModifiersBuilders.Corner.Builder().setRadius(dp(12f)).build()).build())
+                        .build())
+                    .addContent(tileText(line)).build())
+            } else card.addContent(tileText(line))
             card.addContent(LayoutElementBuilders.Spacer.Builder().setHeight(dp(3f)).build())
         }
-        synced?.let { card.addContent(tileText(TileLine(it, GREY, 10f))) }
+        synced?.let { card.addContent(tileText(TileLine(it, fog.toArgb(), 10f))) }
         return LayoutElementBuilders.Box.Builder().setWidth(expand()).setHeight(expand())
             .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
-            .setModifiers(ModifiersBuilders.Modifiers.Builder().setClickable(clickable).build())
+            .setModifiers(ModifiersBuilders.Modifiers.Builder().setClickable(clickable)
+                .setBackground(ModifiersBuilders.Background.Builder().setColor(argb(ink.toArgb())).build())
+                .build())
             .addContent(card.build()).build()
     }
 
@@ -182,7 +194,7 @@ abstract class PlannerTile : TileService() {
         val minutes = DynamicInt32.onCondition(raw.gte(0)).use(raw).elseUse(0)
         val dynamic = minutes.format().concat(DynamicString.constant(" min $trailing"))
         val fallback = (Duration.between(now, end).seconds.coerceAtLeast(0) + 59) / 60
-        return TileLine("$fallback min $trailing", PINK, 17f, dynamic = dynamic)
+        return TileLine("$fallback min $trailing", blush.toArgb(), 21f, dynamic = dynamic)
     }
 
     private fun progress(now: Instant, activity: TimedActivity): TileLine {
@@ -197,14 +209,11 @@ abstract class PlannerTile : TileService() {
     }
 
     private data class TileLine(
-        val text: String, val color: Int = 0xFFF8F5F9.toInt(), val size: Float = 14f,
+        val text: String, val color: Int = paper.toArgb(), val size: Float = 14f,
         val maxLines: Int = 1, val dynamic: DynamicString? = null, val widthSample: String = "999 min until next"
     )
 
-    private companion object {
-        val PINK = 0xFFF5A0BC.toInt()
-        val GREY = 0xFFC5BAC8.toInt()
-    }
+
 }
 
 internal fun hideTileTitles(context: Context): Boolean =
