@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1 · Date swipes
+
+- Swipe left or right across the daily timeline to browse the next or previous day.
+
 ## 0.7.0 · Visual redesign
 
 - Rebuilt the day timeline with a connected rail, task-color medallions, a current-time marker and a progress arc on the active task.

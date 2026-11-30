@@ -19,6 +19,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
@@ -40,6 +44,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +53,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -143,6 +150,7 @@ private fun Timeline(
     onSettings: () -> Unit, onNow: () -> Unit, onRefresh: (Boolean) -> Unit, onConnect: (Boolean) -> Unit, onCreateTask: (String) -> Unit,
     openText: (TextPrompt) -> Unit, onScheduleTask: (LocalDate, RepeatPattern?) -> Unit
 ) {
+    val currentOnDay by rememberUpdatedState(onDay)
     val today = LocalDate.now()
     val jobs = rememberCoroutineScope()
     val tasks = schedule?.tasks.orEmpty()
@@ -165,7 +173,9 @@ private fun Timeline(
         else -> selected.format(DateTimeFormatter.ofPattern("EEEE"))
     }
     ScalingLazyColumn(
-        modifier = Modifier.fillMaxSize().background(ink),
+        modifier = Modifier.fillMaxSize().background(ink).swipeDates(selected?.takeUnless { busy }) { day ->
+            currentOnDay(day)
+        },
         state = state,
         scalingParams = ScalingLazyColumnDefaults.scalingParams(edgeScale = 0.92f),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -248,6 +258,30 @@ private fun Timeline(
             }
         }
         item { WristButton(enabled = !busy, onClick = onSettings) { Text("Settings") } }
+    }
+}
+
+private fun Modifier.swipeDates(selected: LocalDate?, onDay: (LocalDate) -> Unit): Modifier {
+    if (selected == null) return this
+    return pointerInput(selected) {
+        val edge = 24.dp.toPx()
+        val threshold = 38.dp.toPx()
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            // Leave edge gestures to Wear OS and vertical drags to the list.
+            if (down.position.x < edge || down.position.x > size.width - edge) return@awaitEachGesture
+            var distance = 0f
+            val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, overSlop ->
+                distance = overSlop
+                change.consume()
+            } ?: return@awaitEachGesture
+            val finished = horizontalDrag(drag.id) { change ->
+                distance += change.positionChange().x
+                change.consume()
+            }
+            if (finished && distance <= -threshold) onDay(selected.plusDays(1))
+            if (finished && distance >= threshold) onDay(selected.minusDays(1))
+        }
     }
 }
 

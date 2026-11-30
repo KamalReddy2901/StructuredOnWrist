@@ -58,3 +58,8 @@ Forward Mac TCP port 48765 to the watch's TCP port 48765 with `adb forward --no-
 - Captured the redesigned timeline, task detail and Now & Next on Galaxy Watch 7 with synthetic tasks. Reviewed the current-time marker, task completion, countdown, title hierarchy and circular layout. The screenshot fixture was removed from the delivered build.
 - Installed 0.7.0 in place on Galaxy Watch 7 and checked that the authenticated timeline reached its current-time marker. The live Now & Next screen showed an in-progress activity during the device smoke test. All 34 unit tests, Android lint and debug APK assembly passed.
 - Tile visuals were built and linted. Physical carousel rendering and enlarged-text and rotary acceptance remain open for this redesign.
+
+## Date swipes · 0.7.1
+
+- Installed on Galaxy Watch 7 and verified swipes from Today to both adjacent dates and back. Vertical scrolling on yesterday's timeline kept the selected date.
+- All 34 unit tests, Android lint and debug APK assembly passed.
