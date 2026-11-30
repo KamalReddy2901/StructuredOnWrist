@@ -41,3 +41,4 @@ Forward Mac TCP port 48765 to the watch's TCP port 48765 with `adb forward --no-
 - Created and renamed one approved disposable Inbox fixture on the watch. Device automation could not finish the note-entry interaction, so note editing, adding a subtask and watch-driven deletion remain unverified end to end. Deleted the fixture through the documented MCP tool and verified its absence in Inbox. Existing tasks were untouched.
 - The 29 automated checks cover the existing task controls, targeted edit and deletion semantics, stable recurring reminder keys, schedule changes, completed or hidden tasks, quiet hours, and expiry. Android lint and APK assembly passed.
 - Notification delivery with device permission granted, battery use, watch reboot, and sign-in without the developer bridge remain open device checks.
+- Installed the final 0.5.0 APK in place and verified that the authenticated timeline loaded.
