@@ -76,15 +76,17 @@ import androidx.wear.compose.foundation.lazy.ScalingLazyListState
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.ButtonDefaults
-import androidx.wear.compose.material3.CircularProgressIndicator
 import androidx.wear.compose.material3.DatePicker
 import androidx.wear.compose.material3.EdgeButton
 import androidx.wear.compose.material3.MaterialTheme
-import androidx.wear.compose.material3.ProgressIndicatorDefaults
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TimePicker
 import androidx.wear.compose.material3.TimeText
+import androidx.wear.compose.material3.timeTextCurvedText
+import androidx.wear.compose.foundation.CurvedTextStyle
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Duration
@@ -121,7 +123,9 @@ internal fun PlannerScreen(
     val listState = key(selected) { rememberScalingLazyListState() }
     var positioned by remember(selected) { mutableStateOf(false) }
     WristTheme {
-        AppScaffold(timeText = { TimeText() }, containerColor = ink, contentColor = paper) {
+        AppScaffold(timeText = {
+            TimeText { time -> timeTextCurvedText(time, CurvedTextStyle(fontFamily = mono, fontSize = 12.sp, color = paper)) }
+        }, containerColor = ink, contentColor = paper) {
             when {
                 prompt != null -> TextEditor(requireNotNull(prompt)) { prompt = null }
                 repeating != null -> ScheduleEditor(requireNotNull(repeating), update = { repeating = it },
@@ -152,10 +156,12 @@ private fun Welcome(message: String, busy: Boolean, onConnect: (Boolean) -> Unit
     Page(
         title = null, subtitle = null,
         edge = if (busy) null else EdgeAction("Connect") { onConnect(true) },
+        ring = 0f,
         header = {
             Overline("Structured", color = blush)
-            Text("on wrist", fontFamily = dotMatrix, fontSize = 28.sp, color = paper, maxLines = 1)
+            Text("on wrist", style = dotHeadline(30), color = paper, maxLines = 1)
             Spacer(Modifier.height(6.dp))
+            if (busy) BusyDots()
             Text(message, color = fog, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
         }
     ) {
@@ -172,6 +178,7 @@ private fun Timeline(
     openText: (TextPrompt) -> Unit, onScheduleTask: (LocalDate, RepeatPattern?) -> Unit
 ) {
     val currentOnDay by rememberUpdatedState(onDay)
+    val haptics = LocalHapticFeedback.current
     val today = LocalDate.now()
     val jobs = rememberCoroutineScope()
     val tasks = schedule?.tasks.orEmpty()
@@ -190,7 +197,7 @@ private fun Timeline(
             onPositioned()
         }
     }
-    val overline = when (selected) {
+    val kicker = when (selected) {
         null -> "Inbox"
         today -> "Today"
         today.plusDays(1) -> "Tomorrow"
@@ -202,7 +209,8 @@ private fun Timeline(
         else -> selected.format(DateTimeFormatter.ofPattern("EEE d MMM"))
     }
     val sync = when {
-        cached -> "Cached · ${message.takeUnless { busy } ?: "refreshing"}"
+        busy -> null
+        cached -> "Cached · $message"
         message == "Connected" -> null
         else -> message
     }
@@ -215,7 +223,8 @@ private fun Timeline(
     }
     ScreenScaffold(scrollState = state, edgeButton = { WristEdgeButton(edge) }) { padding ->
         ScalingLazyColumn(
-            modifier = Modifier.fillMaxSize().background(ink).swipeDates(selected?.takeUnless { busy }) { day ->
+            modifier = Modifier.fillMaxSize().dotGrid().swipeDates(selected?.takeUnless { busy }) { day ->
+                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 currentOnDay(day)
             },
             state = state,
@@ -226,12 +235,12 @@ private fun Timeline(
         ) {
             item {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(bottom = 4.dp)) {
-                    Overline(overline, color = if (selected == today) blush else fog)
-                    Text(title, style = MaterialTheme.typography.titleLarge.merge(figures), color = paper,
-                        fontWeight = FontWeight.Medium, textAlign = TextAlign.Center)
+                    Overline(kicker, color = if (selected == today) blush else fog)
+                    Text(title.uppercase(), style = dotHeadline(26), color = paper, textAlign = TextAlign.Center, maxLines = 1)
+                    if (busy) BusyDots(Modifier.padding(top = 4.dp))
                     sync?.let {
-                        Text(it, textAlign = TextAlign.Center, color = smoke, maxLines = 2,
-                            style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 18.dp))
+                        Text(it.uppercase(), textAlign = TextAlign.Center, color = smoke, maxLines = 2,
+                            style = overline.copy(fontSize = 9.sp), modifier = Modifier.padding(horizontal = 22.dp, vertical = 2.dp))
                     }
                 }
             }
@@ -258,8 +267,11 @@ private fun Timeline(
             }
             if (schedule != null && tasks.isEmpty()) {
                 item {
-                    Text(if (selected == null) "Inbox is empty" else "Nothing scheduled",
-                        color = smoke, modifier = Modifier.padding(vertical = 14.dp))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(vertical = 14.dp)) {
+                        DotMeter(0, 7, dot = 4.dp)
+                        Spacer(Modifier.height(8.dp))
+                        Overline(if (selected == null) "Inbox is empty" else "Nothing scheduled", color = smoke)
+                    }
                 }
             }
             if (selected == today && tasks.isNotEmpty()) {
@@ -343,11 +355,11 @@ private fun TaskRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                 val meta = if (active) "${countdown(requireNotNull(now), requireNotNull(end))} left"
                     else timeLabel(task, zone) + if (!done && task.recurring) "  ↻" else ""
-                Text(meta, color = when {
+                Text(meta.uppercase(), color = when {
                         active -> blush
                         done -> smoke
                         else -> fog
-                    }, style = MaterialTheme.typography.labelSmall.merge(figures),
+                    }, style = overline,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(task.title, color = if (done) smoke else paper, style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -362,8 +374,13 @@ private fun TimelineTrack(lead: Boolean, trail: Boolean, content: @Composable ()
     Box(Modifier.fillMaxWidth(0.86f)) {
         if (lead || trail) Canvas(Modifier.matchParentSize()) {
             val x = 16.dp.toPx()
-            drawLine(rail, Offset(x, if (lead) 0f else size.height / 2),
-                Offset(x, if (trail) size.height else size.height / 2), strokeWidth = 1.dp.toPx())
+            val step = 6.dp.toPx()
+            var y = if (lead) step / 2 else size.height / 2
+            val end = if (trail) size.height else size.height / 2
+            while (y <= end) {
+                drawCircle(rail, 1.dp.toPx(), Offset(x, y))
+                y += step
+            }
         }
         content()
     }
@@ -378,12 +395,17 @@ private fun TimelineAnnotation(label: String, lead: Boolean, trail: Boolean, cur
                 else Box(Modifier.size(3.dp).background(smoke, CircleShape))
             }
             Spacer(Modifier.width(10.dp))
-            Text(if (current) label.uppercase() else label, color = if (current) blush else smoke,
-                style = if (current) overline.merge(figures) else MaterialTheme.typography.labelSmall,
-                maxLines = 1)
+            Text(label.uppercase(), color = if (current) blush else smoke, style = overline, maxLines = 1)
             if (current) {
                 Spacer(Modifier.width(8.dp))
-                Box(Modifier.weight(1f).height(1.dp).background(lerp(ink, blush, 0.45f)))
+                Canvas(Modifier.weight(1f).height(4.dp)) {
+                    val step = 5.dp.toPx()
+                    var x = step / 2
+                    while (x < size.width) {
+                        drawCircle(lerp(ink, blush, 0.7f), 1.dp.toPx(), Offset(x, size.height / 2))
+                        x += step
+                    }
+                }
             }
         }
     }
@@ -418,16 +440,16 @@ private fun NowNext(
             Overline(status, color = if (current != null) blush else fog)
             val target = current?.end ?: next?.start
             if (target != null) {
-                Text(countdown(now, target), fontFamily = dotMatrix, fontSize = 40.sp,
-                    color = if (current != null) blush else paper, maxLines = 1)
+                val label = countdown(now, target)
+                Text(label, style = dotHeadline(if (label.length <= 5) 46 else 34),
+                    color = if (current != null) blush else paper, maxLines = 1, softWrap = false)
             }
             current?.let {
                 Text(it.task.title, color = paper, style = MaterialTheme.typography.titleSmall,
                     textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { open(it.task) }
                         .padding(horizontal = 6.dp, vertical = 2.dp))
-                Text("until ${clockLabel.format(it.end.atZone(zone))}", color = fog,
-                    style = MaterialTheme.typography.labelSmall.merge(figures))
+                Text("until ${clockLabel.format(it.end.atZone(zone))}".uppercase(), color = fog, style = overline)
             }
         }) {
             if (current != null) {
@@ -440,17 +462,12 @@ private fun NowNext(
                 item { SectionLabel(if (current == null) "Up next" else "Next in ${countdown(now, next.start)}") }
                 item { TaskRow(next.task, zone, open) }
             } else if (current != null) item {
-                Text("Nothing after this", color = smoke, style = MaterialTheme.typography.labelSmall)
+                Overline("Nothing after this", color = smoke)
             }
             item { QuietButton("Timeline", back) }
         }
         current?.let { activity ->
-            CircularProgressIndicator(
-                progress = { activity.progress(now) },
-                modifier = Modifier.fillMaxSize().padding(2.dp),
-                colors = ProgressIndicatorDefaults.colors(indicatorColor = blush, trackColor = rail),
-                strokeWidth = 3.dp,
-            )
+            DotRing(activity.progress(now), Modifier.fillMaxSize(), count = 60, inset = 3.dp)
         }
     }
 }
@@ -512,24 +529,27 @@ private fun Detail(
     Page(null, null, header = {
         TaskMedallion(taskIcon(task.symbol), accent, done = done, size = 36.dp)
         Spacer(Modifier.height(4.dp))
-        Text(timeLabel(task, zone), color = if (done) smoke else accent,
-            style = MaterialTheme.typography.labelMedium.merge(figures), maxLines = 1)
+        Text(timeLabel(task, zone).uppercase(), color = if (done) smoke else accent, style = overline.copy(fontSize = 11.sp), maxLines = 1)
         Text(task.title, color = if (done) fog else paper, style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis,
             textDecoration = if (done) TextDecoration.LineThrough else TextDecoration.None)
-        if (facts.isNotEmpty()) Text(facts.joinToString("  ·  "), color = smoke, textAlign = TextAlign.Center,
-            style = MaterialTheme.typography.labelSmall)
+        if (facts.isNotEmpty()) Text(facts.joinToString("  ·  ").uppercase(), color = smoke, textAlign = TextAlign.Center,
+            style = overline.copy(fontSize = 9.sp))
     }) {
         status?.let {
-            item { Text(it, color = blush, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelMedium,
+            item { Text(it.uppercase(), color = blush, textAlign = TextAlign.Center, style = overline,
                 modifier = Modifier.fillMaxWidth(0.8f)) }
         }
         if (needsRefresh) item { WristButton(enabled = !busy, onClick = refresh) { Text("Refresh task") } }
         if (editable || occurrenceEditable) item {
-            WristButton(primary = !done, enabled = !busy, onClick = { review(TaskAction.Completion(!done)) }) {
+            val haptics = LocalHapticFeedback.current
+            WristButton(primary = !done, enabled = !busy, onClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                review(TaskAction.Completion(!done))
+            }) {
                 if (!done) { GlyphIcon(Glyph.Check, ink, size = 18.dp); Spacer(Modifier.width(8.dp)) }
-                Text(if (occurrenceEditable) {
-                    if (done) "Reopen occurrence" else "Complete occurrence"
+                ActionLabel(if (occurrenceEditable) {
+                    if (done) "Reopen this one" else "Complete this one"
                 } else if (done) "Reopen" else "Complete")
             }
         }
@@ -557,6 +577,7 @@ private fun Detail(
         if (task.subtasks.isNotEmpty()) {
             val finished = task.subtasks.count { it.completedAt != null }
             item { SectionLabel("Subtasks · $finished/${task.subtasks.size}") }
+            item { DotMeter(finished, task.subtasks.size.coerceAtMost(12), dot = 4.dp) }
             task.subtasks.forEach { subtask ->
                 item {
                     val complete = subtask.completedAt != null
@@ -645,9 +666,8 @@ private fun ScheduleEditor(
         BackHandler { confirming = false }
         Page(draft.title, if (draft.pattern == null) "New task" else "New series",
             edge = EdgeAction(if (draft.pattern == null) "Create" else "Create") { create(draft) }) {
-            item { Text(listOfNotNull(draft.pattern?.label, "${draft.duration} min").joinToString(" · "), color = blush,
-                style = MaterialTheme.typography.labelMedium.merge(figures)) }
-            item { Text(draft.starts.format(stampLabel), color = paper, style = figures) }
+            item { Overline(listOfNotNull(draft.pattern?.label, "${draft.duration} min").joinToString(" · "), color = blush) }
+            item { Text(draft.starts.format(stampLabel).uppercase(), color = paper, style = figures) }
             if (draft.pattern != null) item {
                 Text(draft.endDay?.let { "Through ${it.format(shortDate)}" } ?: "No end date", color = fog)
             }
@@ -714,7 +734,7 @@ private fun SymbolPicker(load: suspend (String) -> List<String>, select: (String
                 choices.isEmpty() -> item { Text("No icons available.", color = fog) }
                 else -> choices.forEach { code ->
                     item { WristButton(onClick = { select(code) }) {
-                        Text(taskIcon(code), color = blush, modifier = Modifier.width(22.dp))
+                        Text(taskIcon(code), color = paper, modifier = Modifier.width(22.dp))
                         Text(code, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     } }
                 }
@@ -775,8 +795,8 @@ private fun EditDateTime(initial: LocalDateTime, choose: (LocalDateTime) -> Unit
     }
     Page(null, null, edge = EdgeAction("Review") { choose(stamp) }, header = {
         Overline("Start", color = fog)
-        Text(stamp.format(clockLabel), fontFamily = dotMatrix, fontSize = 38.sp, color = paper)
-        Text(stamp.toLocalDate().format(shortDate), color = fog, style = MaterialTheme.typography.labelMedium)
+        Text(stamp.format(clockLabel), style = dotHeadline(44), color = paper)
+        Overline(stamp.toLocalDate().format(shortDate), color = fog)
     }) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -849,14 +869,13 @@ private fun ReviewEdit(edit: TaskEdit, apply: () -> Unit, cancel: () -> Unit) {
         val start = edit.placement.start?.atZone(edit.zone)
         val end = edit.placement.end?.atZone(edit.zone)
         if (edit.changesTiming && start != null && end != null) {
-            item { Text(start.format(stampLabel), color = blush, style = MaterialTheme.typography.labelMedium.merge(figures)) }
-            item { Text("ends ${end.format(stampLabel)}", color = fog, style = MaterialTheme.typography.labelSmall.merge(figures)) }
+            item { Text(start.format(stampLabel).uppercase(), color = blush, style = overline.copy(fontSize = 11.sp)) }
+            item { Overline("ends ${end.format(stampLabel)}", color = fog) }
         }
         if (edit.overlaps.isNotEmpty()) {
             item {
-                Text("Overlaps ${edit.overlaps.size} ${if (edit.overlaps.size == 1) "task" else "tasks"}", color = blush,
-                    textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall,
-                    modifier = Modifier.fillMaxWidth(0.8f))
+                Text("Overlaps ${edit.overlaps.size} ${if (edit.overlaps.size == 1) "task" else "tasks"}".uppercase(), color = blush,
+                    textAlign = TextAlign.Center, style = overline, modifier = Modifier.fillMaxWidth(0.8f))
             }
         }
         item { QuietButton("Cancel", cancel) }
@@ -886,7 +905,7 @@ private fun Settings(
     Page("Settings", message.takeUnless { it == "Connected" }) {
         item { SectionLabel("Sync") }
         item {
-            ValueButton("Refresh now", schedule?.let { "Last synced ${clockLabel.format(it.fetchedAt.atZone(it.zone))}" } ?: "Not synced yet",
+            ValueButton("Refresh now", schedule?.let { "Synced ${clockLabel.format(it.fetchedAt.atZone(it.zone))}" } ?: "Not synced yet",
                 { refresh(false) }, enabled = !busy, glyph = Glyph.Refresh)
         }
         item {
@@ -900,7 +919,7 @@ private fun Settings(
         if (options.reminders) {
             item {
                 Text("Turn these off if Structured already sends alerts to the watch.", color = smoke,
-                    style = MaterialTheme.typography.labelSmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(0.8f))
+                    style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(0.8f))
             }
             item { WristSwitch("At start", options.start, { onOptions(options.copy(start = it)) }) }
             item {
@@ -939,18 +958,22 @@ internal data class EdgeAction(
 
 @Composable
 private fun WristEdgeButton(action: EdgeAction) {
+    val haptics = LocalHapticFeedback.current
     EdgeButton(
-        onClick = action.onClick,
+        onClick = {
+            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            action.onClick()
+        },
         enabled = action.enabled,
         modifier = action.description?.let { Modifier.semantics { contentDescription = it } } ?: Modifier,
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (action.destructive) wine else blush,
+            containerColor = if (action.destructive) wine else paper,
             contentColor = if (action.destructive) blush else ink,
             disabledContainerColor = panel, disabledContentColor = smoke
         )
     ) {
         action.glyph?.let { GlyphIcon(it, if (action.destructive) blush else ink, size = 22.dp) }
-        action.label?.let { Text(it, fontWeight = FontWeight.Medium) }
+        action.label?.let { ActionLabel(it) }
     }
 }
 
@@ -958,6 +981,7 @@ private fun WristEdgeButton(action: EdgeAction) {
 private fun Page(
     title: String?, subtitle: String?,
     edge: EdgeAction? = null,
+    ring: Float? = null,
     header: (@Composable () -> Unit)? = null,
     content: ScalingLazyListScope.() -> Unit
 ) {
@@ -967,7 +991,7 @@ private fun Page(
             state = state,
             contentPadding = padding,
             autoCentering = null,
-            modifier = Modifier.fillMaxSize().background(ink),
+            modifier = Modifier.fillMaxSize().dotGrid(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -977,19 +1001,24 @@ private fun Page(
                     verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     header?.invoke()
                     title?.let {
-                        Text(it, style = MaterialTheme.typography.titleMedium, color = paper,
+                        // Short screen names read as dot-matrix headlines; long user text stays in the body face.
+                        if (it.length <= 14) Text(it.uppercase(), style = dotHeadline(24), color = paper, textAlign = TextAlign.Center, maxLines = 2)
+                        else Text(it, style = MaterialTheme.typography.titleMedium, color = paper,
                             fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     }
                     subtitle?.let {
-                        Text(it, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, color = fog)
+                        Text(it, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, color = fog)
                     }
                 }
             }
             content()
         }
     }
-    if (edge != null) ScreenScaffold(scrollState = state, edgeButton = { WristEdgeButton(edge) }) { body(it) }
-    else ScreenScaffold(scrollState = state) { body(it) }
+    Box(Modifier.fillMaxSize()) {
+        if (edge != null) ScreenScaffold(scrollState = state, edgeButton = { WristEdgeButton(edge) }) { body(it) }
+        else ScreenScaffold(scrollState = state) { body(it) }
+        ring?.let { DotRing(it, Modifier.fillMaxSize(), count = 60, inset = 3.dp) }
+    }
 }
 
 @Composable
@@ -1100,7 +1129,7 @@ private fun TextEditor(prompt: TextPrompt, close: () -> Unit) {
         prompt.submit(submitted)
     }
     Column(
-        Modifier.fillMaxSize().background(ink).imePadding()
+        Modifier.fillMaxSize().dotGrid().imePadding()
             .verticalScroll(rememberScrollState()).padding(horizontal = 26.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)

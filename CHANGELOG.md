@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.0 · Nothing-style pass
+
+- Shared design system with CraftOnWrist: black canvas with a faint dot grid, greys, and one red (#F0282D) reserved for "now" and attention.
+- Type: Doto dot-matrix for numerals and screen headlines, Space Mono for uppercase tracked labels and times, Space Grotesk for body text.
+- Primary actions are white pills with mono labels; destructive actions stay red on a dark red container.
+- Glyph-style dot rings show progress around the bezel on Now & Next and around the active task. The tile's Now view gets a segmented progress ring.
+- Dotted timeline rail and now line, dot meters for subtasks, pulsing dots while loading, and pill switches with a single sliding dot.
+- Haptics on date swipes, switches, completion and confirm actions. Curved time text uses Space Mono.
+
 ## 0.8.0 · OLED redesign
 
 - Replaced the plum and coral palette with true black, neutral greys and a single signal-red accent. Task colours now appear only as rings, labels and dots.

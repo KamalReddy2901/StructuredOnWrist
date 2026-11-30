@@ -14,6 +14,7 @@ import androidx.wear.protolayout.ResourceBuilders
 import androidx.wear.protolayout.TimelineBuilders
 import androidx.wear.protolayout.TypeBuilders
 import androidx.wear.protolayout.expression.DynamicBuilders.DynamicInstant
+import androidx.wear.protolayout.expression.DynamicBuilders.DynamicFloat
 import androidx.wear.protolayout.expression.DynamicBuilders.DynamicInt32
 import androidx.wear.protolayout.expression.DynamicBuilders.DynamicString
 import androidx.wear.tiles.RequestBuilders
@@ -98,7 +99,8 @@ abstract class PlannerTile : TileService() {
             val overview = clockOverview(tasks, zone, point)
             val lines = tileLines(overview, point, zone, hideTitles)
             val entry = TimelineBuilders.TimelineEntry.Builder()
-                .setLayout(LayoutElementBuilders.Layout.Builder().setRoot(layout(lines, synced)).build())
+                .setLayout(LayoutElementBuilders.Layout.Builder().setRoot(layout(lines, synced,
+                    overview.active.firstOrNull().takeIf { view == TileView.NOW })).build())
                 .setValidity(TimelineBuilders.TimeInterval.Builder()
                     .setStartMillis(start.toEpochMilli()).setEndMillis(end.toEpochMilli()).build())
                 .build()
@@ -137,7 +139,7 @@ abstract class PlannerTile : TileService() {
         }
     }
 
-    private fun layout(lines: List<TileLine>, synced: String?): LayoutElementBuilders.LayoutElement {
+    private fun layout(lines: List<TileLine>, synced: String?, ring: TimedActivity? = null): LayoutElementBuilders.LayoutElement {
         val activity = ActionBuilders.AndroidActivity.Builder()
             .setPackageName(packageName).setClassName(MainActivity::class.java.name)
             .addKeyToExtraMapping("tile_destination", ActionBuilders.AndroidStringExtra.Builder().setValue(view.destination).build())
@@ -169,7 +171,34 @@ abstract class PlannerTile : TileService() {
             .setModifiers(ModifiersBuilders.Modifiers.Builder().setClickable(clickable)
                 .setBackground(ModifiersBuilders.Background.Builder().setColor(argb(ink.toArgb())).build())
                 .build())
-            .addContent(card.build()).build()
+            .addContent(card.build())
+            .apply { ring?.let { addContent(glyphRing(it)) } }
+            .build()
+    }
+
+    /** Glyph-style segmented ring around the bezel: elapsed segments lit white over an unlit track. */
+    private fun glyphRing(activity: TimedActivity): LayoutElementBuilders.LayoutElement {
+        val pattern = LayoutElementBuilders.DashedLinePattern.Builder().setGapSize(3f).setGapInterval(6f).build()
+        fun arc(line: LayoutElementBuilders.DashedArcLine) = LayoutElementBuilders.Arc.Builder()
+            .setAnchorAngle(androidx.wear.protolayout.DimensionBuilders.degrees(0f))
+            .setAnchorType(LayoutElementBuilders.ARC_ANCHOR_START)
+            .addContent(line).build()
+        val track = LayoutElementBuilders.DashedArcLine.Builder()
+            .setLength(androidx.wear.protolayout.DimensionBuilders.degrees(360f))
+            .setThickness(3f).setColor(argb(unlit.toArgb())).setLinePattern(pattern).build()
+        val total = Duration.between(activity.start, activity.end).seconds.toFloat().coerceAtLeast(1f)
+        val elapsed = DynamicInstant.withSecondsPrecision(activity.start)
+            .durationUntil(DynamicInstant.platformTimeWithSecondsPrecision()).toIntSeconds().asFloat()
+            .times(360f / total)
+        val clampedHigh = DynamicFloat.onCondition(elapsed.gt(360f)).use(360f).elseUse(elapsed)
+        val degrees = DynamicFloat.onCondition(clampedHigh.lt(0f)).use(0f).elseUse(clampedHigh)
+        val staticDegrees = (Duration.between(activity.start, java.time.Instant.now()).seconds / total * 360f).coerceIn(0f, 360f)
+        val lit = LayoutElementBuilders.DashedArcLine.Builder()
+            .setLength(androidx.wear.protolayout.DimensionBuilders.DegreesProp.Builder(staticDegrees).setDynamicValue(degrees).build())
+            .setLayoutConstraintsForDynamicLength(androidx.wear.protolayout.DimensionBuilders.AngularLayoutConstraint.Builder(360f).build())
+            .setThickness(3f).setColor(argb(paper.toArgb())).setLinePattern(pattern).build()
+        return LayoutElementBuilders.Box.Builder().setWidth(expand()).setHeight(expand())
+            .addContent(arc(track)).addContent(arc(lit)).build()
     }
 
     private fun tileText(line: TileLine): LayoutElementBuilders.Text {
