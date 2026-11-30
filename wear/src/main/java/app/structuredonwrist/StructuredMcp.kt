@@ -17,7 +17,27 @@ internal class StructuredMcp(private val wire: Wire, private val oauth: Structur
         }
     }
 
+    suspend fun write(call: TaskWrite) {
+        val grant = oauth.token()
+        callTool(grant.access, call.tool, call.arguments)
+    }
+
     private fun callSchedule(token: String, day: LocalDate?, zone: ZoneId): DaySchedule {
+        val args = JSONObject()
+        val tool = when (day) {
+            null -> "get_inbox"
+            LocalDate.now(zone) -> "get_today".also { args.put("timezone", zone.id) }
+            else -> "get_tasks_for_day".also { args.put("day", day.toString()).put("timezone", zone.id) }
+        }
+        val payload = callTool(token, tool, args)
+        if (day != null && (payload.optString("day") != day.toString() ||
+            payload.optString("timezone") != zone.id)) {
+            throw AppError("The schedule date changed. Refresh to try again.")
+        }
+        return parseSchedule(payload, day, zone)
+    }
+
+    private fun callTool(token: String, tool: String, args: JSONObject): JSONObject {
         val headers = mutableMapOf("Authorization" to "Bearer $token", "Accept" to "application/json, text/event-stream")
         fun send(method: String, id: Int? = null, params: JSONObject? = null): Reply {
             val rpc = JSONObject().put("jsonrpc", "2.0").put("method", method)
@@ -27,7 +47,7 @@ internal class StructuredMcp(private val wire: Wire, private val oauth: Structur
         }
 
         val initialize = JSONObject().put("protocolVersion", versions.first()).put("capabilities", JSONObject())
-            .put("clientInfo", JSONObject().put("name", "structured-on-wrist").put("version", "0.1.0"))
+            .put("clientInfo", JSONObject().put("name", "structured-on-wrist").put("version", BuildConfig.VERSION_NAME))
         val handshake = send("initialize", 1, initialize)
         val hello = result(handshake, 1)
         val protocol = hello.optString("protocolVersion")
@@ -37,19 +57,8 @@ internal class StructuredMcp(private val wire: Wire, private val oauth: Structur
         headers["MCP-Protocol-Version"] = protocol
         handshake.session?.let { headers["Mcp-Session-Id"] = it }
         send("notifications/initialized")
-        val args = JSONObject()
-        val tool = when (day) {
-            null -> "get_inbox"
-            LocalDate.now(zone) -> "get_today".also { args.put("timezone", zone.id) }
-            else -> "get_tasks_for_day".also { args.put("day", day.toString()).put("timezone", zone.id) }
-        }
         val call = JSONObject().put("name", tool).put("arguments", args)
-        val payload = toolPayload(result(send("tools/call", 2, call), 2))
-        if (day != null && (payload.optString("day") != day.toString() ||
-            payload.optString("timezone") != zone.id)) {
-            throw AppError("The schedule date changed. Refresh to try again.")
-        }
-        return parseSchedule(payload, day, zone)
+        return toolPayload(result(send("tools/call", 2, call), 2))
     }
 
     private fun result(reply: Reply, id: Int): JSONObject {
@@ -61,13 +70,13 @@ internal class StructuredMcp(private val wire: Wire, private val oauth: Structur
 }
 
 internal fun toolPayload(result: JSONObject): JSONObject {
-    if (result.optBoolean("isError")) throw AppError("Structured could not read the schedule.")
+    if (result.optBoolean("isError")) throw AppError("Structured rejected the tool request.")
     result.optJSONObject("structuredContent")?.let { return it }
     val content = result.optJSONArray("content")
     val block = content?.takeIf { it.length() == 1 }?.optJSONObject(0)
     if (block?.optString("type") == "text") {
         return runCatching { JSONObject(block.getString("text")) }.getOrNull()
-            ?: throw AppError("Structured omitted its schedule data.")
+            ?: throw AppError("Structured omitted its tool result.")
     }
-    throw AppError("Structured omitted its schedule data.")
+    throw AppError("Structured omitted its tool result.")
 }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0 · Task controls
+
+- Added completion, reopening, subtask toggles, time adjustments, date changes and Inbox moves for eligible private tasks.
+- Added review, overlap warnings, a fresh conflict check, and read-back confirmation for edits.
+
 ## 0.3.0 · Now & Next and tiles
 
 - Added local countdowns, current task progress, free time, overlapping tasks and an in-timeline clock marker.

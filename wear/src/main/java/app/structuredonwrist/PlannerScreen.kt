@@ -1,5 +1,6 @@
 package app.structuredonwrist
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +42,7 @@ import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -56,6 +58,8 @@ internal fun PlannerScreen(
     schedule: DaySchedule?, previousDay: DaySchedule?, selected: LocalDate?, detail: ScheduledTask?,
     picker: Boolean, settings: Boolean, nowNext: Boolean, connected: Boolean, busy: Boolean, cached: Boolean,
     message: String, privateTiles: Boolean,
+    edit: TaskEdit?, editingStatus: String?, detailNeedsRefresh: Boolean,
+    onReview: (TaskAction) -> Unit, onApply: () -> Unit, onCancelEdit: () -> Unit, onRefreshDetail: () -> Unit,
     onConnect: (Boolean) -> Unit, onDay: (LocalDate?) -> Unit, onPicker: () -> Unit,
     onTask: (ScheduledTask) -> Unit, onSettings: () -> Unit, onNow: () -> Unit, onBack: () -> Unit,
     onRefresh: (Boolean) -> Unit, onSignOut: () -> Unit, onHideTiles: () -> Unit,
@@ -64,7 +68,9 @@ internal fun PlannerScreen(
     var positioned by remember(selected) { mutableStateOf(false) }
     MaterialTheme {
         when {
-            detail != null -> Detail(detail, schedule?.zone ?: ZoneId.systemDefault(), onBack)
+            edit != null -> ReviewEdit(edit, onApply, onCancelEdit)
+            detail != null -> Detail(detail, schedule?.zone ?: ZoneId.systemDefault(), editingStatus, busy,
+                detailNeedsRefresh, onReview, onRefreshDetail, onBack)
             picker -> ChooseDate(selected ?: LocalDate.now(), onDay, onBack)
             settings -> Settings(schedule, message, busy, privateTiles, onRefresh, onSignOut, onHideTiles, onBack)
             schedule == null && !connected -> Welcome(message, busy, onConnect)
@@ -260,26 +266,175 @@ private fun NowNext(
 }
 
 @Composable
-private fun Detail(task: ScheduledTask, zone: ZoneId, onBack: () -> Unit) {
+private fun Detail(
+    task: ScheduledTask, zone: ZoneId, status: String?, busy: Boolean, needsRefresh: Boolean,
+    review: (TaskAction) -> Unit, refresh: () -> Unit, onBack: () -> Unit
+) {
+    var scheduling by remember(task.identity) { mutableStateOf(false) }
+    var adjusting by remember(task.identity) { mutableStateOf(false) }
+    BackHandler(enabled = scheduling || adjusting) {
+        scheduling = false
+        adjusting = false
+    }
+    val clock = LocalDateTime.now(zone)
+    val initial = (task.startIn(zone)?.atZone(zone)?.toLocalDateTime() ?: clock).withSecond(0).withNano(0)
+    if (scheduling) {
+        EditDateTime(initial, { scheduling = false; review(TaskAction.Schedule(it)) }, { scheduling = false })
+        return
+    }
+    if (adjusting) {
+        AdjustTime(task.duration, { adjusting = false; review(it) }, { adjusting = false })
+        return
+    }
+    val editable = task.canEdit() && !needsRefresh
     Page(task.title, "${taskIcon(task.symbol)}  ${timeLabel(task, zone)}") {
+        status?.let {
+            item { Text(it, color = blush, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(0.81f)) }
+        }
+        if (needsRefresh) item { Button(enabled = !busy, onClick = refresh) { Text("Refresh task") } }
+        if (editable) item {
+            val done = task.completedAt != null
+            Button(enabled = !busy, onClick = { review(TaskAction.Completion(!done)) }) {
+                Text(if (done) "Reopen task" else "Complete task")
+            }
+        }
         task.day?.let { item { Text(it.format(shortDate), color = fog) } }
         if (task.duration > 0 && !task.inInbox && !task.allDay) item { Text("${task.duration} min", color = fog) }
         if (task.completedAt != null) item { Text("✓ Completed") }
         if (task.recurring) item { Text("Repeating task", color = fog) }
         if (task.imported) item { Text("Imported calendar event", color = fog) }
         if (task.shared) item { Text("Shared task", color = fog) }
+        if (editable && !task.allDay) {
+            if (task.startIn(zone) != null) {
+                item {
+                    Button(enabled = !busy, onClick = { review(TaskAction.Delay(10)) }) { Text("Delay 10 min") }
+                }
+                if (task.duration <= 1424) item {
+                    Button(enabled = !busy, onClick = { review(TaskAction.Extend(15)) }) { Text("Add 15 min") }
+                }
+                item {
+                    Button(enabled = !busy, onClick = { review(TaskAction.MoveToInbox) }) { Text("Move to Inbox") }
+                }
+                item {
+                    Button(enabled = !busy, onClick = { adjusting = true }) { Text("More time options") }
+                }
+            }
+            item {
+                Button(enabled = !busy, onClick = { scheduling = true }) {
+                    Text(if (task.inInbox) "Schedule task" else "Reschedule")
+                }
+            }
+        }
         task.note?.lineSequence()?.filter { it.isNotBlank() }?.forEach { note ->
             item { Text(note, color = paper, modifier = Modifier.fillMaxWidth(0.83f)) }
         }
         if (task.subtasks.isNotEmpty()) {
             item { Text("Subtasks", color = blush) }
             task.subtasks.forEach { subtask ->
-                item { Text("${if (subtask.completedAt != null) "✓" else "○"}  ${subtask.title}",
-                    modifier = Modifier.fillMaxWidth(0.83f)) }
+                item {
+                    val label = "${if (subtask.completedAt != null) "✓" else "○"}  ${subtask.title}"
+                    if (editable && subtask.id != null) {
+                        Button(enabled = !busy, onClick = {
+                            review(TaskAction.SubtaskCompletion(subtask.id, subtask.completedAt == null))
+                        }, modifier = Modifier.fillMaxWidth(0.83f)) { Text(label) }
+                    } else {
+                        Text(label, modifier = Modifier.fillMaxWidth(0.83f))
+                    }
+                }
             }
         }
         task.alertTypes.forEach { alert -> item { Text("Reminder · $alert", color = fog) } }
-        item { Button(onClick = onBack) { Text("Back") } }
+        item { Button(enabled = !busy, onClick = onBack) { Text("Back") } }
+    }
+}
+
+@Composable
+private fun AdjustTime(duration: Int, select: (TaskAction) -> Unit, back: () -> Unit) {
+    val amounts = listOf(5, 10, 15, 30)
+    Page("Adjust time", null) {
+        for (minutes in amounts) item {
+            Button(onClick = { select(TaskAction.Delay(minutes)) }) { Text("Delay $minutes min") }
+        }
+        for (minutes in amounts.filter { duration + it <= 1439 }) item {
+            Button(onClick = { select(TaskAction.Extend(minutes)) }) { Text("Add $minutes min") }
+        }
+        item { Button(onClick = back) { Text("Back") } }
+    }
+}
+
+@Composable
+private fun EditDateTime(initial: LocalDateTime, choose: (LocalDateTime) -> Unit, cancel: () -> Unit) {
+    var stamp by remember { mutableStateOf(initial) }
+    Page("Choose start", "${stamp.toLocalDate().format(shortDate)} · ${stamp.format(clockLabel)}") {
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                DayButton("−1 day", "One day earlier", true) { stamp = stamp.minusDays(1) }
+                DayButton("+1 day", "One day later", true) { stamp = stamp.plusDays(1) }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                DayButton("−1 hr", "One hour earlier", true) { stamp = stamp.minusHours(1) }
+                DayButton("+1 hr", "One hour later", true) { stamp = stamp.plusHours(1) }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                DayButton("−5 min", "Five minutes earlier", true) { stamp = stamp.minusMinutes(5) }
+                DayButton("+5 min", "Five minutes later", true) { stamp = stamp.plusMinutes(5) }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                DayButton("−1 min", "One minute earlier", true) { stamp = stamp.minusMinutes(1) }
+                DayButton("+1 min", "One minute later", true) { stamp = stamp.plusMinutes(1) }
+            }
+        }
+        item { Button(onClick = { choose(stamp) }) { Text("Review time") } }
+        item {
+            Button(onClick = {
+                choose(LocalDateTime.now().withSecond(0).withNano(0))
+            }) { Text("Start now") }
+        }
+        item {
+            Button(onClick = {
+                choose(LocalDate.now().plusDays(1).atTime(stamp.toLocalTime()))
+            }) { Text("Move to tomorrow") }
+        }
+        item { Button(onClick = cancel) { Text("Cancel") } }
+    }
+}
+
+@Composable
+private fun ReviewEdit(edit: TaskEdit, apply: () -> Unit, cancel: () -> Unit) {
+    val title = when (val action = edit.action) {
+        is TaskAction.Completion -> if (action.completed) "Complete task?" else "Reopen task?"
+        is TaskAction.SubtaskCompletion -> if (action.completed) "Complete subtask?" else "Reopen subtask?"
+        is TaskAction.Delay -> "Delay ${action.minutes} min?"
+        is TaskAction.Extend -> "Add ${action.minutes} min?"
+        is TaskAction.Schedule -> "Set start time?"
+        TaskAction.MoveToInbox -> "Move to Inbox?"
+    }
+    Page(title, edit.task.title) {
+        if (edit.action is TaskAction.SubtaskCompletion) {
+            edit.task.subtasks.firstOrNull { it.id == edit.action.id }?.let { subtask ->
+                item { Text(subtask.title, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(0.81f)) }
+            }
+        }
+        val start = edit.placement.start?.atZone(edit.zone)
+        val end = edit.placement.end?.atZone(edit.zone)
+        if (edit.changesTiming && start != null && end != null) {
+            item { Text(start.format(DateTimeFormatter.ofPattern("EEE, MMM d · HH:mm")), color = blush) }
+            item { Text("Ends ${end.format(DateTimeFormatter.ofPattern("EEE, MMM d · HH:mm"))}", color = fog) }
+        }
+        if (edit.overlaps.isNotEmpty()) {
+            item {
+                Text("New or longer overlaps · ${edit.overlaps.size}", color = blush,
+                    textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(0.81f))
+            }
+        }
+        item { Button(onClick = apply) { Text("Apply change") } }
+        item { Button(onClick = cancel) { Text("Cancel") } }
     }
 }
 

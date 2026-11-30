@@ -28,3 +28,9 @@ Forward Mac TCP port 48765 to the watch's TCP port 48765 with `adb forward --no-
 - Verified the in-app Now & Next free-time countdown. Installed the Now & Next tile and verified cached content, freshness and tap-through to the watch app. Today's Timeline and Up Next also rendered with cache freshness on the physical carousel. The two temporary test entries were removed after inspection.
 - Synthetic tests cover state and callback validation, MCP content selection, task and inbox parsing, cache projection, recurrence identity, cross-midnight and DST timing, overlap and clock boundaries.
 - Still required for a stable release are production-only onboarding, background and battery tests, reminder delivery, device reboot recovery, and separately approved live mutation checks.
+
+## Task-controls validation · 30 November 2026
+
+- Verified completion, reopening, a 10-minute delay, a 15-minute extension, subtask completion and reopening, next-day rescheduling, and moving a task to and from Inbox on Galaxy Watch 7. A separate MCP read confirmed each result. Structured Web showed the approved test fixture during the run.
+- Synthetic tests cover private-task eligibility, targeted tool arguments, timezone and midnight boundaries, overlap conflicts and lost write responses.
+- Deleted the disposable fixture and confirmed its absence in the timeline and Inbox. The final 0.4.0 APK passed all 24 unit tests and Android lint. The watch tested an earlier 0.4.0 build. Redeployment of the final APK is pending because the prior wireless ADB endpoint stopped responding.

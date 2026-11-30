@@ -28,9 +28,11 @@ internal data class ScheduledTask(
     val imported: Boolean,
     val shared: Boolean,
     val energy: Int?,
-    val order: Int?
+    val order: Int?,
+    val recurringFlag: Boolean,
+    val hidden: Boolean
 ) {
-    val recurring get() = recurringId != null
+    val recurring get() = recurringId != null || recurringFlag
     val identity get() = id ?: recurringId?.let { "$it:$day" }
 
     fun startIn(zone: ZoneId): Instant? {
@@ -67,6 +69,7 @@ internal fun DaySchedule.toCacheJson(): JSONObject = JSONObject()
     .put("tasks", JSONArray(tasks.map { task ->
         JSONObject().put("id", task.id).put("recurring_id", task.recurringId).put("day", task.day?.toString())
             .put("title", task.title).put("start_time", task.startHours).put("duration", task.duration)
+            .put("is_recurring", task.recurringFlag).put("is_hidden", task.hidden)
             .put("is_all_day", task.allDay).put("is_in_inbox", task.inInbox).put("completed_at", task.completedAt)
             .put("created_at", task.createdAt).put("color", task.color).put("symbol", task.symbol)
             .put("note", task.note).put("timezone", task.timezone).put("alert_sound", task.alertSound)
@@ -87,7 +90,7 @@ private fun JSONObject.toTask(fallbackDay: LocalDate?) = ScheduledTask(
     startHours = optDouble("start_time").takeIf { it.isFinite() && it in -48.0..72.0 },
     duration = optInt("duration").coerceIn(0, 10080),
     allDay = optBoolean("is_all_day"),
-    inInbox = optBoolean("is_in_inbox") || fallbackDay == null,
+    inInbox = optBoolean("is_in_inbox"),
     completedAt = text("completed_at"),
     createdAt = text("created_at"),
     color = text("color"),
@@ -114,7 +117,9 @@ private fun JSONObject.toTask(fallbackDay: LocalDate?) = ScheduledTask(
     imported = text("external_calendar_id") != null,
     shared = optJSONObject("sharing") != null,
     energy = if (isNull("energy_level")) null else optInt("energy_level"),
-    order = if (isNull("order_index")) null else optInt("order_index")
+    order = if (isNull("order_index")) null else optInt("order_index"),
+    recurringFlag = optBoolean("is_recurring"),
+    hidden = optBoolean("is_hidden")
 )
 
 private fun JSONObject.text(key: String): String? =

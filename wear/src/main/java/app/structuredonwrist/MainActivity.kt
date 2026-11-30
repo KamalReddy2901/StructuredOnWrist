@@ -32,6 +32,9 @@ class MainActivity : ComponentActivity() {
     private var schedule by mutableStateOf<DaySchedule?>(null)
     private var selected by mutableStateOf<LocalDate?>(LocalDate.now())
     private var detail by mutableStateOf<ScheduledTask?>(null)
+    private var edit by mutableStateOf<TaskEdit?>(null)
+    private var editingStatus by mutableStateOf<String?>(null)
+    private var detailNeedsRefresh by mutableStateOf(false)
     private var datePicker by mutableStateOf(false)
     private var settings by mutableStateOf(false)
     private var nowNext by mutableStateOf(false)
@@ -51,13 +54,17 @@ class MainActivity : ComponentActivity() {
         privateTiles = hideTileTitles(this)
         setContent {
             BackHandler(enabled = datePicker || detail != null || settings || nowNext) {
-                if (detail != null) detail = null else {
+                if (busy && detail != null) return@BackHandler
+                if (edit != null) edit = null else if (detail != null) closeDetail() else {
                     datePicker = false
                     settings = false
                     nowNext = false
                 }
             }
             PlannerScreen(schedule, previousDay, selected, detail, datePicker, settings, nowNext, connected, busy, cached, status, privateTiles,
+                edit = edit, editingStatus = editingStatus, detailNeedsRefresh = detailNeedsRefresh,
+                onReview = ::reviewEdit, onApply = ::applyEdit, onCancelEdit = { edit = null },
+                onRefreshDetail = ::refreshDetail,
                 onConnect = { connect(it) },
                 onDay = { day ->
                     datePicker = false
@@ -68,7 +75,12 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 onPicker = { datePicker = true },
-                onTask = { detail = it },
+                onTask = {
+                    edit = null
+                    detailNeedsRefresh = false
+                    editingStatus = null
+                    detail = it
+                },
                 onSettings = { settings = true },
                 onHideTiles = {
                     privateTiles = !privateTiles
@@ -82,7 +94,7 @@ class MainActivity : ComponentActivity() {
                         fetch()
                     }
                 },
-                onBack = { if (detail != null) detail = null else { datePicker = false; settings = false; nowNext = false } },
+                onBack = { if (detail != null) closeDetail() else { datePicker = false; settings = false; nowNext = false } },
                 onRefresh = { execute { fetch(it) } },
                 onSignOut = { execute {
                     schedule = null
@@ -118,7 +130,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.getStringExtra("tile_destination") == null) return
-        detail = null
+        closeDetail()
         settings = false
         datePicker = false
         nowNext = intent.getStringExtra("tile_destination") == "now"
@@ -126,6 +138,96 @@ class MainActivity : ComponentActivity() {
             selected = LocalDate.now()
             schedule = null
             fetch()
+        }
+    }
+
+    private fun closeDetail() {
+        detail = null
+        edit = null
+        editingStatus = null
+        detailNeedsRefresh = false
+    }
+
+    private fun sourceDay(task: ScheduledTask): LocalDate? = when {
+        task.inInbox -> null
+        schedule?.tasks?.any { it.identity == task.identity } == true -> schedule?.day
+        previousDay?.tasks?.any { it.identity == task.identity } == true -> previousDay?.day
+        else -> task.day
+    }
+
+    private fun reviewEdit(action: TaskAction) {
+        val task = detail ?: return
+        if (busy || detailNeedsRefresh) return
+        val source = sourceDay(task)
+        val zone = schedule?.zone ?: ZoneId.systemDefault()
+        execute {
+            editingStatus = "Checking Structured…"
+            try {
+                edit = withContext(Dispatchers.IO) { planner.review(task, source, zone, action) }
+                editingStatus = null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                editingStatus = (error as? AppError)?.message ?: "Couldn’t check Structured. Refresh to try again."
+                detailNeedsRefresh = true
+            }
+        }
+    }
+
+    private fun applyEdit() {
+        val reviewed = edit ?: return
+        if (busy) return
+        edit = null
+        execute {
+            editingStatus = "Saving to Structured…"
+            try {
+                val result = withContext(Dispatchers.IO) { planner.apply(reviewed) }
+                if (selected != result.snapshot.day) nowNext = false
+                selected = result.snapshot.day
+                schedule = result.snapshot
+                cached = false
+                detail = result.task
+                editingStatus = "Saved in Structured"
+                refreshPlannerTiles(this)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                editingStatus = (error as? AppError)?.message ?: "Couldn’t confirm the edit. Refresh before trying again."
+                cached = schedule != null
+                detailNeedsRefresh = true
+                refreshPlannerTiles(this)
+            }
+        }
+    }
+
+    private fun refreshDetail() {
+        val task = detail ?: return
+        if (busy) return
+        val source = sourceDay(task)
+        val zone = schedule?.zone ?: ZoneId.systemDefault()
+        execute {
+            editingStatus = "Refreshing task…"
+            try {
+                val fresh = withContext(Dispatchers.IO) { planner.read(source, zone, false) }
+                if (selected == source) {
+                    schedule = fresh
+                    cached = false
+                }
+                val found = fresh.tasks.singleOrNull { it.identity == task.identity }
+                if (found == null) {
+                    closeDetail()
+                    status = "Task moved or was removed."
+                } else {
+                    detail = found
+                    detailNeedsRefresh = false
+                    editingStatus = null
+                }
+                refreshPlannerTiles(this)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                editingStatus = "Couldn’t refresh the task."
+            }
         }
     }
 

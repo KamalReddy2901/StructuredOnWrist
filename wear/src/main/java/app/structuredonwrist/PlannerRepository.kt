@@ -23,7 +23,18 @@ internal class PlannerRepository(context: Context, private val mcp: StructuredMc
         }.getOrNull()
     }
 
+    private val editor = TaskEditor({ day, zone -> refresh(day, zone) }, mcp::write) { day, zone -> file(day, zone).delete() }
+
+    suspend fun review(task: ScheduledTask, day: LocalDate?, zone: ZoneId, action: TaskAction): TaskEdit =
+        mutex.withLock { editor.review(task, day, zone, action) }
+
+    suspend fun apply(review: TaskEdit): TaskEditResult = mutex.withLock { editor.apply(review) }
+
     suspend fun read(day: LocalDate?, zone: ZoneId, force: Boolean): DaySchedule = mutex.withLock {
+        refresh(day, zone, force)
+    }
+
+    private suspend fun refresh(day: LocalDate?, zone: ZoneId, force: Boolean = false): DaySchedule {
         val snapshot = mcp.read(day, zone, force)
         runCatching {
             directory.mkdirs()
@@ -38,7 +49,7 @@ internal class PlannerRepository(context: Context, private val mcp: StructuredMc
             }
             directory.listFiles()?.sortedByDescending(File::lastModified)?.drop(12)?.forEach(File::delete)
         }
-        snapshot
+        return snapshot
     }
 
     suspend fun clear() = mutex.withLock {
