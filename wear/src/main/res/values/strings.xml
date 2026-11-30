@@ -3,4 +3,5 @@
   <string name="tile_now_next">Now &amp; Next</string>
   <string name="tile_today_timeline">Today’s Timeline</string>
   <string name="tile_up_next">Up Next</string>
+  <string name="complication_next_task">Structured: Now / Next</string>
 </resources>

@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.10.0 · Nothing OS 5.0 alignment
+
+- Tokens follow the OS 5.0 research spec, shared with CraftOnWrist: #000000 background, #1B1B1B surfaces, white text at 100/50/18%, 12% white hairlines, 14% white unlit dots and #D71921 red for "now", attention and destructive actions only.
+- Geist for text and Geist Mono for times and numbers. Doto is now used only for one hero numeral per screen (the Now & Next countdown, the time being set).
+- On and selected states invert to white with black content: switches, checked subtasks, the current destination in the timeline footer and every primary button.
+- Removed the decorative background grid; dots now only show status. Bezel ring of 48 dots with a gap for the clock, extinguishing as time runs out; a breathing dot while syncing; a full-ring flash when completing a task.
+- Motion at 100/200/300 ms with a non-bouncy cubic-bezier(0.2, 0, 0, 1). Haptics: tick on date swipes, click on confirm, heavy on delete.
+- Uppercase only for small tracked kickers. 48 dp touch targets on date controls. Screenshot tests now also render at 192 dp.
+
+## 0.9.0 · Nothing-style pass
+
+- Shared design system with CraftOnWrist: black canvas with a faint dot grid, greys, and one red (#F0282D) reserved for "now" and attention.
+- Type: Doto dot-matrix for numerals and screen headlines, Space Mono for uppercase tracked labels and times, Space Grotesk for body text.
+- Primary actions are white pills with mono labels; destructive actions stay red on a dark red container.
+- Glyph-style dot rings show progress around the bezel on Now & Next and around the active task. The tile's Now view gets a segmented progress ring.
+- Dotted timeline rail and now line, dot meters for subtasks, pulsing dots while loading, and pill switches with a single sliding dot.
+- Haptics on date swipes, switches, completion and confirm actions. Curved time text uses Space Mono.
+
+## 0.8.0 · OLED redesign
+
+- Replaced the plum and coral palette with true black, neutral greys and a single signal-red accent. Task colours now appear only as rings, labels and dots.
+- Adopted native Wear OS structure: curved time text, scroll indicators and an edge button for each screen's main action.
+- Replaced the stack of footer buttons on the timeline with round icon controls, drawn as one monoline icon set.
+- Settings now use switches and label/value rows instead of buttons that read "X on" or "X off".
+- Date and time selection use the Wear date and time pickers instead of repeated ±1 day, hour and minute buttons.
+- Now & Next shows a dot-matrix countdown (Doto, SIL OFL) with a progress ring around the screen edge.
+- Tiles use the same tokens, with letter-spaced headers.
+- Added Robolectric/Roborazzi screenshot tests with synthetic data; reference images are in `docs/screenshots`.
+
 ## 0.7.1 · Date swipes
 
 - Swipe left or right across the daily timeline to browse the next or previous day.
