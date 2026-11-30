@@ -11,8 +11,8 @@ android {
         applicationId = "app.structuredonwrist"
         minSdk = 30
         targetSdk = 36
-        versionCode = 12
-        versionName = "0.10.0"
+        versionCode = 13
+        versionName = "0.11.0"
     }
 
     buildFeatures {
@@ -40,6 +40,7 @@ dependencies {
     implementation("androidx.wear.compose:compose-material3:1.7.2")
     implementation("androidx.wear:wear-phone-interactions:1.1.1")
     implementation("androidx.wear.tiles:tiles:1.6.2")
+    implementation("androidx.wear.watchface:watchface-complications-data-source-ktx:1.3.0")
     implementation("androidx.wear.protolayout:protolayout:1.4.2")
     implementation("androidx.concurrent:concurrent-futures:1.3.0")
     implementation("androidx.work:work-runtime:2.12.0")

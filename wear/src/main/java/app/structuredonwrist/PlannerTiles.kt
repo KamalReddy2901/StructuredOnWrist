@@ -261,4 +261,5 @@ internal fun refreshPlannerTiles(context: Context) {
     updater.requestUpdate(NowNextTile::class.java)
     updater.requestUpdate(TodayTile::class.java)
     updater.requestUpdate(UpNextTile::class.java)
+    requestComplicationUpdate(context)
 }
