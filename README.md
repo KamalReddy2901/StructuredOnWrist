@@ -1,6 +1,24 @@
 # Structured on Wrist
 
-An unofficial standalone Wear OS companion for Structured. Build 0.10.0 provides Today, date browsing, Inbox, task details, cached viewing, Now & Next tiles and task controls for eligible private tasks. Open a task to review and apply changes. On-watch exchange, live reads and renewal succeeded on Galaxy Watch 7 using desktop-assisted consent for development. Regular phone and watch-browser onboarding remain under test. See the [roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md) and [device test checklist](TESTING.md).
+An unofficial, standalone Wear OS app for the [Structured](https://structured.app) day planner. It shows your day as a round timeline on the Galaxy Watch 7, keeps working offline from a local snapshot, and lets you complete, edit and create tasks without your phone.
+
+![Timeline, Now, task detail, date browsing, Inbox, Settings, pickers and dialogs (demo data)](docs/screenshots/overview.png)
+
+## Features
+
+- **Today timeline** with free time between tasks, a live NOW marker and a Doto dot-matrix countdown for the current task
+- **Date browsing** by swiping sideways or with the date picker, plus the **Inbox**
+- **Task controls**: complete, reopen, rename, add notes, recolour, delay, delete, and create timed, inbox or repeating tasks (with clear scopes for recurring ones)
+- **Tiles**: Now & Next, Today's Timeline, Up Next
+- **Complication**: Now / Next for any watch face that takes short or long text
+- **Background sync** every 30, 60 or 120 minutes, with optional watch reminders, quiet hours and title privacy
+- Nothing OS 5.0 design shared with CraftOnWrist: true black, Geist and Geist Mono, one red accent
+
+Current version: 0.11.0. On-watch sign-in, live reads and token renewal work on a Galaxy Watch 7. Phone-browser onboarding is still under test. See the [roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md), [design system](DESIGN_SYSTEM.md) and [device test checklist](TESTING.md).
+
+## Tech stack
+
+Kotlin, Jetpack Compose for Wear OS (Material 3 1.7.2), Wear Tiles, complication data source, WorkManager, OAuth against Structured's public MCP endpoint, Robolectric + Roborazzi screenshot tests (`docs/screenshots`). Single `wear` module, AGP 9.2, Gradle 9.4.1, compileSdk 37.
 
 ## Build and install
 
@@ -15,9 +33,21 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"
 
 Open Structured on Wrist, tap **Connect**, and complete authorization in the paired Android phone's browser. If the phone browser fails to open, tap **Use watch browser** and complete consent in the external browser on the watch. **Test renewal** is a milestone diagnostic. Install updates with `-r` to retain the local grant.
 
-## Tiles
+For a Galaxy Watch over Wi-Fi: turn on Developer options (Settings → About watch → Software → tap *Software version* 5 times), enable **ADB debugging** and **Wireless debugging**, then:
+
+```sh
+adb pair WATCH_IP:PAIRING_PORT          # enter the 6-digit code
+adb connect WATCH_IP:DEBUG_PORT
+adb -s WATCH_IP:DEBUG_PORT install -r wear/build/outputs/apk/debug/wear-debug.apk
+```
+
+Always update with `install -r`. Uninstalling removes the stored Structured sign-in.
+
+## Tiles and complication
 
 Add **Now & Next**, **Today’s Timeline** or **Up Next** from the Wear OS tile carousel. Tiles show the last available snapshot. Refresh Today in the app for new Structured data. Settings can hide task titles on tiles.
+
+For the complication, long-press a watch face → Customise → pick a slot → **Structured: Now / Next**. It shows the current task with time left, or the next one.
 
 ## Sync, reminders and editing
 
@@ -27,7 +57,9 @@ Watch reminders are opt-in. Use Settings to enable start, advance, near-end, end
 
 Use **New task** in Inbox or **New timed task** on a day. **New repeating task** lets eligible Structured accounts create a daily, weekly or monthly schedule. Weekly series repeat on the selected start weekday. Eligible private tasks can also be renamed, annotated, recoloured and deleted, with icons loaded from Structured. Private recurring occurrences support completion, reopening, and explicit deletion scopes for this occurrence, this date onward, or the entire series. Structured start-alert changes show a preview because they replace the task’s existing Structured alerts.
 
-## Phase 0 desktop probe
+
+## Phase 0 desktop probe (development only)
+
 
 A macOS command-line probe for Structured's public MCP endpoint. See [FEASIBILITY.md](FEASIBILITY.md) for experiment results, [MCP-INVENTORY.json](MCP-INVENTORY.json) for the complete schema inventory, [READ-EVIDENCE.json](READ-EVIDENCE.json) for redacted response structures and [HANDOFF.md](HANDOFF.md) for the production design brief.
 
