@@ -19,7 +19,24 @@ internal class StructuredMcp(private val wire: Wire, private val oauth: Structur
 
     suspend fun write(call: TaskWrite) {
         val grant = oauth.token()
-        callTool(grant.access, call.tool, call.arguments)
+        val result = callTool(grant.access, call.tool, call.arguments)
+        if (call.tool == "delete_task") {
+            val deletion = result.optJSONObject("deletion")
+            if (deletion?.optString("id") != call.arguments.optString("id") ||
+                deletion?.optString("status") != "deleted") throw AppError("Couldn’t confirm deletion.")
+        }
+    }
+
+    suspend fun createInbox(title: String): String {
+        val grant = oauth.token()
+        val tools = callTool(grant.access, "get_supported_symbols", JSONObject().put("category", "Office"))
+        val symbol = tools.optJSONArray("symbols")?.optJSONObject(0)?.optString("code")
+            ?.takeIf(String::isNotBlank) ?: throw AppError("Structured did not supply a task icon.")
+        val arguments = JSONObject().put("title", title).put("symbol", symbol)
+            .put("alerts", org.json.JSONArray().put(JSONObject().put("type", "none")))
+        return callTool(grant.access, "create_task", arguments).optJSONObject("task")
+            ?.optString("id")?.takeIf(String::isNotBlank)
+            ?: throw AppError("Couldn’t confirm creation. Refresh Inbox before trying again.")
     }
 
     private fun callSchedule(token: String, day: LocalDate?, zone: ZoneId): DaySchedule {

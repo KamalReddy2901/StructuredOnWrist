@@ -128,7 +128,7 @@ class TaskActionsTest {
             throw IOException("response lost")
         })
         val reviewed = editor.review(task, day, zone, TaskAction.Completion(true))
-        assertNotNull(editor.apply(reviewed).task.completedAt)
+        assertNotNull(editor.apply(reviewed).task?.completedAt)
         assertEquals(1, writes)
     }
 
@@ -136,6 +136,28 @@ class TaskActionsTest {
         val editor = TaskEditor({ date, tz -> snapshot(task, date, tz) }, { throw IOException() })
         val reviewed = editor.review(task, day, zone, TaskAction.Completion(true))
         assertTrue(runCatching { editor.apply(reviewed) }.exceptionOrNull() is AppError)
+    }
+
+    @Test fun absentTaskWithLostDeleteResponseStaysUnconfirmed() = runBlocking {
+        var deleted = false
+        val editor = TaskEditor({ date, tz ->
+            snapshot(task, date, tz).let { if (deleted) it.copy(tasks = emptyList()) else it }
+        }, {
+            deleted = true
+            throw IOException("response lost")
+        })
+        val reviewed = editor.review(task, day, zone, TaskAction.Delete)
+        assertTrue(runCatching { editor.apply(reviewed) }.exceptionOrNull() is AppError)
+    }
+
+    @Test fun textActionsSendOnlyTargetedFields() {
+        val note = planTaskEdit(task, day, zone, TaskAction.Note("")).toWrite()
+        assertEquals(setOf("id", "note"), note.arguments.keys().asSequence().toSet())
+        assertEquals("", note.arguments.getString("note"))
+        val add = planTaskEdit(task, day, zone, TaskAction.AddSubtask("One more")).toWrite()
+        val op = add.arguments.getJSONArray("operations").getJSONObject(0)
+        assertEquals("add", op.getString("op"))
+        assertEquals("One more", op.getString("title"))
     }
 
     private fun snapshot(task: ScheduledTask, date: LocalDate?, tz: ZoneId) =

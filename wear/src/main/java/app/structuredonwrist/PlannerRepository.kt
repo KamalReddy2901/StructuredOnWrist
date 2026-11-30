@@ -14,14 +14,15 @@ internal class PlannerRepository(context: Context, private val mcp: StructuredMc
     private val directory = File(context.noBackupFilesDir, "planner-snapshots")
     private val mutex = Mutex()
 
-    suspend fun cached(day: LocalDate?, zone: ZoneId): DaySchedule? = mutex.withLock {
+    suspend fun cached(day: LocalDate?, zone: ZoneId): DaySchedule? = mutex.withLock { load(day, zone) }
+
+    private fun load(day: LocalDate?, zone: ZoneId): DaySchedule? =
         runCatching {
             val data = JSONObject(file(day, zone).readFully().decodeToString())
             val fetchedAt = Instant.parse(data.getString("saved_at"))
             if (fetchedAt.isBefore(Instant.now().minusSeconds(7 * 86400))) null
             else parseSchedule(data, day, zone).copy(fetchedAt = fetchedAt)
         }.getOrNull()
-    }
 
     private val editor = TaskEditor({ day, zone -> refresh(day, zone) }, mcp::write) { day, zone -> file(day, zone).delete() }
 
@@ -30,9 +31,11 @@ internal class PlannerRepository(context: Context, private val mcp: StructuredMc
 
     suspend fun apply(review: TaskEdit): TaskEditResult = mutex.withLock { editor.apply(review) }
 
-    suspend fun read(day: LocalDate?, zone: ZoneId, force: Boolean): DaySchedule = mutex.withLock {
-        refresh(day, zone, force)
-    }
+    suspend fun read(day: LocalDate?, zone: ZoneId, force: Boolean, maxAgeSeconds: Long = 0): DaySchedule =
+        mutex.withLock {
+            val existing = if (!force && maxAgeSeconds > 0) load(day, zone) else null
+            existing?.takeIf { it.fetchedAt >= Instant.now().minusSeconds(maxAgeSeconds) } ?: refresh(day, zone, force)
+        }
 
     private suspend fun refresh(day: LocalDate?, zone: ZoneId, force: Boolean = false): DaySchedule {
         val snapshot = mcp.read(day, zone, force)
@@ -50,6 +53,22 @@ internal class PlannerRepository(context: Context, private val mcp: StructuredMc
             directory.listFiles()?.sortedByDescending(File::lastModified)?.drop(12)?.forEach(File::delete)
         }
         return snapshot
+    }
+
+    suspend fun createInbox(title: String, zone: ZoneId): TaskEditResult = mutex.withLock {
+        if (title.isBlank()) throw AppError("Enter a task title.")
+        file(null, zone).delete()
+        val id = try {
+            mcp.createInbox(title)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            throw AppError("Couldn’t confirm creation. Refresh Inbox before trying again.")
+        }
+        val snapshot = refresh(null, zone)
+        val task = snapshot.tasks.singleOrNull { it.id == id && it.inInbox }
+            ?: throw AppError("Couldn’t confirm creation. Refresh Inbox before trying again.")
+        TaskEditResult(snapshot, task)
     }
 
     suspend fun clear() = mutex.withLock {

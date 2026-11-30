@@ -7,7 +7,7 @@
 | 2. Read-only timeline | Installed and verified live Today, task details, inbox and cache-only restart. Includes date navigation and picker. See TESTING.md. |
 | 3. Now and tiles | Installed local countdown, progress, gaps and overlap handling. All three tile providers rendered from cached data on-device. Now & Next remains in the carousel and its tap-through passed. |
 | 4. Task actions | On-watch task completion, reopening, delays, duration, rescheduling, Inbox moves and subtask toggles verified on one approved fixture. Conflict and lost-response handling tested with synthetic data. |
-| 5. Reminders and reliability | WorkManager, local reminders and quiet hours, restart and timezone recovery, background auth and battery validation on watch. |
-| 6. Extended management | Manual task creation, advanced editing, alerts, safe recurrence, deletion and optional additional tiles after capability tests. |
+| 5. Reminders and reliability | WorkManager sync and configurable opt-in local reminders implemented. A physical watch sync succeeded. Confirm notification delivery under real power conditions, reboot behaviour and battery use. |
+| 6. Extended management | Inbox creation, title/note/subtask edits, standard colours, start alerts and private deletion are implemented. Scheduling a new task uses the existing Inbox-to-timeline flow. Recurring writes and advanced symbol and alert editing still require dedicated validation. |
 | 7. Optional | Shared views/actions, duplication, bounded search and safe offline mutation queues after core stability. |
 | 1.0 | Physical regression checks, reliable authentication and reminders, stable APK and Git release checkpoint. |

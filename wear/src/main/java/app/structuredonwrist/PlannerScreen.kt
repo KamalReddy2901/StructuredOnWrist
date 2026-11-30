@@ -1,5 +1,10 @@
 package app.structuredonwrist
 
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.ImeAction
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -58,25 +63,30 @@ internal fun PlannerScreen(
     schedule: DaySchedule?, previousDay: DaySchedule?, selected: LocalDate?, detail: ScheduledTask?,
     picker: Boolean, settings: Boolean, nowNext: Boolean, connected: Boolean, busy: Boolean, cached: Boolean,
     message: String, privateTiles: Boolean,
+    options: WatchOptions, onOptions: (WatchOptions) -> Unit,
     edit: TaskEdit?, editingStatus: String?, detailNeedsRefresh: Boolean,
-    onReview: (TaskAction) -> Unit, onApply: () -> Unit, onCancelEdit: () -> Unit, onRefreshDetail: () -> Unit,
+    onReview: (TaskAction) -> Unit, onApply: () -> Unit, onCancelEdit: () -> Unit, onRefreshDetail: () -> Unit, onCreateTask: (String) -> Unit,
     onConnect: (Boolean) -> Unit, onDay: (LocalDate?) -> Unit, onPicker: () -> Unit,
     onTask: (ScheduledTask) -> Unit, onSettings: () -> Unit, onNow: () -> Unit, onBack: () -> Unit,
     onRefresh: (Boolean) -> Unit, onSignOut: () -> Unit, onHideTiles: () -> Unit,
 ) {
+    var prompt by remember { mutableStateOf<TextPrompt?>(null) }
+    BackHandler(enabled = prompt != null) { prompt = null }
+    val openText: (TextPrompt) -> Unit = { prompt = it }
     val listState = key(selected) { rememberScalingLazyListState(initialCenterItemIndex = 0) }
     var positioned by remember(selected) { mutableStateOf(false) }
     MaterialTheme {
         when {
+            prompt != null -> TextEditor(requireNotNull(prompt)) { prompt = null }
             edit != null -> ReviewEdit(edit, onApply, onCancelEdit)
             detail != null -> Detail(detail, schedule?.zone ?: ZoneId.systemDefault(), editingStatus, busy,
-                detailNeedsRefresh, onReview, onRefreshDetail, onBack)
+                detailNeedsRefresh, onReview, onRefreshDetail, onBack, openText)
             picker -> ChooseDate(selected ?: LocalDate.now(), onDay, onBack)
-            settings -> Settings(schedule, message, busy, privateTiles, onRefresh, onSignOut, onHideTiles, onBack)
+            settings -> Settings(schedule, message, busy, privateTiles, options, onOptions, onRefresh, onSignOut, onHideTiles, onBack)
             schedule == null && !connected -> Welcome(message, busy, onConnect)
             nowNext -> NowNext(schedule, previousDay, cached, onTask, onBack, onDay)
             else -> Timeline(schedule, selected, connected, busy, cached, message, listState,
-                positioned, { positioned = true }, onDay, onPicker, onTask, onSettings, onNow, onRefresh, onConnect)
+                positioned, { positioned = true }, onDay, onPicker, onTask, onSettings, onNow, onRefresh, onConnect, onCreateTask, openText)
         }
     }
 }
@@ -96,7 +106,8 @@ private fun Timeline(
     schedule: DaySchedule?, selected: LocalDate?, connected: Boolean, busy: Boolean, cached: Boolean,
     message: String, state: ScalingLazyListState, positioned: Boolean, onPositioned: () -> Unit,
     onDay: (LocalDate?) -> Unit, onPicker: () -> Unit, onTask: (ScheduledTask) -> Unit,
-    onSettings: () -> Unit, onNow: () -> Unit, onRefresh: (Boolean) -> Unit, onConnect: (Boolean) -> Unit
+    onSettings: () -> Unit, onNow: () -> Unit, onRefresh: (Boolean) -> Unit, onConnect: (Boolean) -> Unit, onCreateTask: (String) -> Unit,
+    openText: (TextPrompt) -> Unit
 ) {
     val today = LocalDate.now()
     val jobs = rememberCoroutineScope()
@@ -177,6 +188,11 @@ private fun Timeline(
             Button(enabled = !busy, onClick = { if (connected) onRefresh(false) else onConnect(true) }) {
                 Text(if (connected) "Refresh" else "Reconnect")
             }
+        }
+        if (selected == null && connected) item {
+            Button(enabled = !busy, onClick = {
+                openText(TextPrompt("New Inbox task", "", false, onCreateTask))
+            }) { Text("New task") }
         }
         item { Button(enabled = !busy, onClick = onNow) { Text("Now & Next") } }
         item { Button(enabled = !busy, onClick = onSettings) { Text("Settings") } }
@@ -268,13 +284,26 @@ private fun NowNext(
 @Composable
 private fun Detail(
     task: ScheduledTask, zone: ZoneId, status: String?, busy: Boolean, needsRefresh: Boolean,
-    review: (TaskAction) -> Unit, refresh: () -> Unit, onBack: () -> Unit
+    review: (TaskAction) -> Unit, refresh: () -> Unit, onBack: () -> Unit, openText: (TextPrompt) -> Unit
 ) {
     var scheduling by remember(task.identity) { mutableStateOf(false) }
     var adjusting by remember(task.identity) { mutableStateOf(false) }
-    BackHandler(enabled = scheduling || adjusting) {
+    var colors by remember(task.identity) { mutableStateOf(false) }
+    BackHandler(enabled = scheduling || adjusting || colors) {
         scheduling = false
         adjusting = false
+        colors = false
+    }
+    if (colors) {
+        Page("Task colour", null) {
+            for (color in listOf("day", "dawn", "sunshine", "nature", "night", "forest", "twilight", "midnight")) item {
+                Button(onClick = { colors = false; review(TaskAction.Color(color)) }) {
+                    Text(color.replaceFirstChar(Char::uppercase), color = taskColor(color))
+                }
+            }
+            item { Button(onClick = { colors = false }) { Text("Cancel") } }
+        }
+        return
     }
     val clock = LocalDateTime.now(zone)
     val initial = (task.startIn(zone)?.atZone(zone)?.toLocalDateTime() ?: clock).withSecond(0).withNano(0)
@@ -342,6 +371,25 @@ private fun Detail(
                     }
                 }
             }
+        }
+        if (editable) {
+            item { Button(enabled = !busy, onClick = {
+                openText(TextPrompt("Rename task", task.title, false) { review(TaskAction.Rename(it)) })
+            }) { Text("Rename") } }
+            item { Button(enabled = !busy, onClick = {
+                openText(TextPrompt("Edit note", task.note.orEmpty(), true) { review(TaskAction.Note(it)) })
+            }) { Text("Edit note") } }
+            item { Button(enabled = !busy, onClick = {
+                openText(TextPrompt("New subtask", "", false) { review(TaskAction.AddSubtask(it)) })
+            }) { Text("Add subtask") } }
+            item { Button(enabled = !busy, onClick = { colors = true }) { Text("Change colour") } }
+            if (task.startIn(zone) != null) item {
+                Button(enabled = !busy, onClick = { review(TaskAction.StartAlert(true)) }) { Text("Set Structured start alert") }
+            }
+            if (task.alertTypes.isNotEmpty()) item {
+                Button(enabled = !busy, onClick = { review(TaskAction.StartAlert(false)) }) { Text("Clear Structured alerts") }
+            }
+            item { Button(enabled = !busy, onClick = { review(TaskAction.Delete) }) { Text("Delete task") } }
         }
         task.alertTypes.forEach { alert -> item { Text("Reminder · $alert", color = fog) } }
         item { Button(enabled = !busy, onClick = onBack) { Text("Back") } }
@@ -414,8 +462,23 @@ private fun ReviewEdit(edit: TaskEdit, apply: () -> Unit, cancel: () -> Unit) {
         is TaskAction.Extend -> "Add ${action.minutes} min?"
         is TaskAction.Schedule -> "Set start time?"
         TaskAction.MoveToInbox -> "Move to Inbox?"
+        is TaskAction.Rename -> "Rename task?"
+        is TaskAction.Note -> "Save note?"
+        is TaskAction.AddSubtask -> "Add subtask?"
+        TaskAction.Delete -> "Delete task?"
+        is TaskAction.Color -> "Change colour?"
+        is TaskAction.StartAlert -> if (action.enabled) "Use only a start alert?" else "Clear Structured alerts?"
     }
     Page(title, edit.task.title) {
+        val newText = when (val action = edit.action) {
+            is TaskAction.Rename -> action.title
+            is TaskAction.Note -> action.text.ifBlank { "Clear note" }
+            is TaskAction.AddSubtask -> action.title
+            is TaskAction.Color -> action.value.replaceFirstChar(Char::uppercase)
+            is TaskAction.StartAlert -> "This replaces the current Structured alerts for this task."
+            else -> null
+        }
+        newText?.let { item { Text(it, modifier = Modifier.fillMaxWidth(0.82f)) } }
         if (edit.action is TaskAction.SubtaskCompletion) {
             edit.task.subtasks.firstOrNull { it.id == edit.action.id }?.let { subtask ->
                 item { Text(subtask.title, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(0.81f)) }
@@ -462,7 +525,8 @@ private fun ChooseDate(initial: LocalDate, choose: (LocalDate?) -> Unit, back: (
 
 @Composable
 private fun Settings(
-    schedule: DaySchedule?, message: String, busy: Boolean, privateTiles: Boolean, refresh: (Boolean) -> Unit,
+    schedule: DaySchedule?, message: String, busy: Boolean, privateTiles: Boolean,
+    options: WatchOptions, onOptions: (WatchOptions) -> Unit, refresh: (Boolean) -> Unit,
     signOut: () -> Unit, hideTitles: () -> Unit, back: () -> Unit
 ) {
     var confirming by remember { mutableStateOf(false) }
@@ -481,6 +545,35 @@ private fun Settings(
             }
         }
         item { Button(enabled = !busy, onClick = { refresh(false) }) { Text("Refresh") } }
+        item {
+            val rates = listOf(30, 60, 120, 0)
+            Button(onClick = { onOptions(options.copy(syncMinutes = rates[(rates.indexOf(options.syncMinutes) + 1) % rates.size])) }) {
+                Text(if (options.syncMinutes == 0) "Background sync off" else "Sync every ${options.syncMinutes} min")
+            }
+        }
+        item {
+            Button(onClick = { onOptions(options.copy(reminders = !options.reminders)) }) {
+                Text(if (options.reminders) "Watch reminders on" else "Watch reminders off")
+            }
+        }
+        if (options.reminders) {
+            item { Text("Turn off watch reminders if Structured already sends alerts here.", color = fog, modifier = Modifier.fillMaxWidth(0.82f)) }
+            item { Button(onClick = { onOptions(options.copy(start = !options.start)) }) { Text(if (options.start) "Start alerts on" else "Start alerts off") } }
+            item {
+                val offsets = listOf(0, 5, 10, 15, 30)
+                Button(onClick = { onOptions(options.copy(advance = offsets[(offsets.indexOf(options.advance) + 1) % offsets.size])) }) {
+                    Text(if (options.advance == 0) "Advance alerts off" else "Alert ${options.advance} min early")
+                }
+            }
+            item { Button(onClick = { onOptions(options.copy(nearFinish = !options.nearFinish)) }) { Text(if (options.nearFinish) "Near-end alerts on" else "Near-end alerts off") } }
+            item { Button(onClick = { onOptions(options.copy(transition = !options.transition)) }) {
+                Text(if (options.transition) "Transition alerts on" else "Transition alerts off")
+            } }
+            item { Button(onClick = { onOptions(options.copy(finish = !options.finish)) }) { Text(if (options.finish) "End alerts on" else "End alerts off") } }
+            item { Button(onClick = { onOptions(options.copy(quiet = !options.quiet)) }) { Text(if (options.quiet) "Quiet 22:00–07:00" else "Quiet hours off") } }
+            item { Button(onClick = { onOptions(options.copy(privateAlerts = !options.privateAlerts)) }) { Text(if (options.privateAlerts) "Hide alert titles" else "Show alert titles") } }
+            item { Button(onClick = { onOptions(options.copy(vibrate = !options.vibrate)) }) { Text(if (options.vibrate) "Vibration on" else "Vibration off") } }
+        }
         item { Button(onClick = hideTitles) { Text(if (privateTiles) "Show tile titles" else "Hide tile titles") } }
         if (BuildConfig.DEBUG) item {
             Button(enabled = !busy, onClick = { refresh(true) }) { Text("Test renewal") }
@@ -598,4 +691,38 @@ internal fun taskIcon(symbol: String?): String = when {
     symbol.contains("moon") -> "☾"
     symbol.contains("spark") -> "✦"
     else -> "•"
+}
+
+private data class TextPrompt(val title: String, val initial: String, val note: Boolean, val submit: (String) -> Unit)
+
+@Composable
+private fun TextEditor(prompt: TextPrompt, close: () -> Unit) {
+    var value by remember(prompt) { mutableStateOf(prompt.initial) }
+    val valid = prompt.note || value.isNotBlank()
+    fun submit() {
+        if (!valid) return
+        close()
+        prompt.submit(value.trim())
+    }
+    Page(prompt.title, null) {
+        item { Button(onClick = ::submit, enabled = valid) { Text("Continue") } }
+        item {
+            BasicTextField(
+                value = value,
+                onValueChange = { value = it.take(if (prompt.note) 4000 else 240) },
+                singleLine = !prompt.note,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = paper),
+                cursorBrush = SolidColor(blush),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                modifier = Modifier.fillMaxWidth(0.78f).clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF27232B)).padding(12.dp).semantics { contentDescription = "Task text" },
+                decorationBox = { field ->
+                    if (value.isEmpty()) Text(if (prompt.note) "Enter a note" else "Enter a title", color = fog)
+                    field()
+                }
+            )
+        }
+        item { Button(onClick = close) { Text("Cancel") } }
+    }
 }

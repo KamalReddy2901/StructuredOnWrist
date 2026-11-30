@@ -37,11 +37,12 @@ internal suspend fun receiveLoopback(pending: PendingAuth, openBrowser: () -> Un
                             headers.add(header)
                         }
                         val host = headers.filter { header -> header.startsWith("Host:", ignoreCase = true) }
-                        if (first.size != 3 || first[0] != "GET" || !first[1].startsWith("/oauth/callback?") ||
+                        if (first.size != 3 || first[0] != "GET" ||
                             host.singleOrNull()?.substringAfter(':')?.trim() != LOOPBACK_HOST) {
                             throw AppError("Unexpected local request.")
                         }
-                        val value = "http://$LOOPBACK_HOST${first[1]}"
+                        val target = first[1]
+                        val value = if (target.startsWith('/')) "http://$LOOPBACK_HOST$target" else target
                         authorizationCode(LOOPBACK_REDIRECT, pending.state, value)
                         value
                     }.getOrNull()

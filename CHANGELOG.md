@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 · Sync, reminders and task editing
+
+- Added WorkManager sync with an adjustable interval, foreground stale refresh and shared snapshot reuse.
+- Added opt-in watch reminders with quiet hours, title privacy, vibration and late-alert limits.
+- Added Inbox creation and safe editing of titles, notes, subtasks, colours and Structured start alerts, plus confirmed deletion for eligible tasks.
+
 ## 0.4.0 · Task controls
 
 - Added completion, reopening, subtask toggles, time adjustments, date changes and Inbox moves for eligible private tasks.

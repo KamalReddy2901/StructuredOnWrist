@@ -34,3 +34,10 @@ Forward Mac TCP port 48765 to the watch's TCP port 48765 with `adb forward --no-
 - Verified completion, reopening, a 10-minute delay, a 15-minute extension, subtask completion and reopening, next-day rescheduling, and moving a task to and from Inbox on Galaxy Watch 7. A separate MCP read confirmed each result. Structured Web showed the approved test fixture during the run.
 - Synthetic tests cover private-task eligibility, targeted tool arguments, timezone and midnight boundaries, overlap conflicts and lost write responses.
 - Deleted the disposable fixture and confirmed its absence in the timeline and Inbox. The final 0.4.0 APK passed all 24 unit tests and Android lint. Installed the final 0.4.0 APK over the tested build and verified that the authenticated timeline still loaded.
+
+## Sync and editing validation · 30 November 2026
+
+- Android JobScheduler started the app’s WorkManager job, and WorkManager reported a successful planner sync on Galaxy Watch 7.
+- Created and renamed one approved disposable Inbox fixture on the watch. Device automation could not finish the note-entry interaction, so note editing, adding a subtask and watch-driven deletion remain unverified end to end. Deleted the fixture through the documented MCP tool and verified its absence in Inbox. Existing tasks were untouched.
+- The 29 automated checks cover the existing task controls, targeted edit and deletion semantics, stable recurring reminder keys, schedule changes, completed or hidden tasks, quiet hours, and expiry. Android lint and APK assembly passed.
+- Notification delivery with device permission granted, battery use, watch reboot, and sign-in without the developer bridge remain open device checks.

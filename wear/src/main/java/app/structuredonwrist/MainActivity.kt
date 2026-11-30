@@ -1,6 +1,11 @@
 package app.structuredonwrist
 
+import android.Manifest
+import android.os.Build
+import android.content.pm.PackageManager
 import android.content.Intent
+import androidx.activity.result.contract.ActivityResultContracts
+import java.time.Instant
 import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
@@ -29,6 +34,15 @@ import java.time.ZoneId
 class MainActivity : ComponentActivity() {
     private lateinit var oauth: StructuredOAuth
     private lateinit var planner: PlannerRepository
+    private lateinit var sync: WatchSync
+    private var options by mutableStateOf(WatchOptions())
+    private var lastBackgroundAt: Instant? = null
+    // This activity extends ComponentActivity directly and does not use FragmentActivity.
+    @android.annotation.SuppressLint("InvalidFragmentVersionForActivityResult")
+    private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) updateOptions(options.copy(reminders = true))
+        else status = "Notification permission was declined."
+    }
     private var schedule by mutableStateOf<DaySchedule?>(null)
     private var selected by mutableStateOf<LocalDate?>(LocalDate.now())
     private var detail by mutableStateOf<ScheduledTask?>(null)
@@ -51,6 +65,8 @@ class MainActivity : ComponentActivity() {
         val app = application as WatchApplication
         oauth = app.oauth
         planner = app.planner
+        sync = app.sync
+        options = sync.options()
         privateTiles = hideTileTitles(this)
         setContent {
             BackHandler(enabled = datePicker || detail != null || settings || nowNext) {
@@ -62,9 +78,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
             PlannerScreen(schedule, previousDay, selected, detail, datePicker, settings, nowNext, connected, busy, cached, status, privateTiles,
+                options = options, onOptions = ::updateOptions,
                 edit = edit, editingStatus = editingStatus, detailNeedsRefresh = detailNeedsRefresh,
                 onReview = ::reviewEdit, onApply = ::applyEdit, onCancelEdit = { edit = null },
-                onRefreshDetail = ::refreshDetail,
+                onRefreshDetail = ::refreshDetail, onCreateTask = ::createTask,
                 onConnect = { connect(it) },
                 onDay = { day ->
                     datePicker = false
@@ -101,7 +118,9 @@ class MainActivity : ComponentActivity() {
                     connected = false
                     withContext(Dispatchers.IO) {
                         oauth.signOut()
+                        sync.configure(false)
                         planner.clear()
+                        sync.clearReminders()
                     }
                     settings = false
                     selected = LocalDate.now()
@@ -115,6 +134,7 @@ class MainActivity : ComponentActivity() {
         }
         execute {
             connected = withContext(Dispatchers.IO) { oauth.signedIn() }
+            sync.configure(connected)
             if (!connected) {
                 status = "Sign in on your paired phone."
             } else if (BuildConfig.DEBUG && intent.getBooleanExtra("adb_cache_only", false)) {
@@ -122,7 +142,7 @@ class MainActivity : ComponentActivity() {
                 cached = schedule != null
                 status = if (cached) "offline test" else "No cached schedule"
             } else {
-                fetch()
+                fetch(maxAgeSeconds = 30)
             }
         }
     }
@@ -138,6 +158,21 @@ class MainActivity : ComponentActivity() {
             selected = LocalDate.now()
             schedule = null
             fetch()
+        }
+    }
+
+    private fun createTask(title: String) {
+        if (busy || !connected) return
+        execute {
+            status = "Creating in Structured…"
+            val result = withContext(Dispatchers.IO) { planner.createInbox(title, ZoneId.systemDefault()) }
+            selected = null
+            nowNext = false
+            schedule = result.snapshot
+            cached = false
+            detail = result.task
+            editingStatus = "Created in Inbox"
+            status = "Connected"
         }
     }
 
@@ -187,8 +222,10 @@ class MainActivity : ComponentActivity() {
                 schedule = result.snapshot
                 cached = false
                 detail = result.task
-                editingStatus = "Saved in Structured"
+                editingStatus = if (result.task == null) null else "Saved in Structured"
+                if (result.task == null) status = "Deleted in Structured"
                 refreshPlannerTiles(this)
+                withContext(Dispatchers.IO) { sync.reconcile() }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -231,6 +268,30 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        lastBackgroundAt = Instant.now()
+        super.onStop()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val background = lastBackgroundAt ?: return
+        if (connected && !busy && detail == null && background < Instant.now().minusSeconds(120)) {
+            execute { fetch(maxAgeSeconds = 120) }
+        }
+    }
+
+    private fun updateOptions(next: WatchOptions) {
+        if (next.reminders && !options.reminders && Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        options = next
+        sync.save(next, connected)
+        if (next.reminders && connected) lifecycleScope.launch(Dispatchers.IO) { sync.reconcile() }
+    }
+
     private fun execute(action: suspend () -> Unit) {
         busy = true
         lifecycleScope.launch {
@@ -247,7 +308,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun fetch(force: Boolean = false) {
+    private suspend fun fetch(force: Boolean = false, maxAgeSeconds: Long = 0) {
         val day = selected
         val zone = ZoneId.systemDefault()
         previousDay = if (day == LocalDate.now(zone)) {
@@ -256,10 +317,11 @@ class MainActivity : ComponentActivity() {
         if (schedule == null) schedule = withContext(Dispatchers.IO) { planner.cached(day, zone) }
         cached = schedule != null
         status = if (force) "Renewing connection…" else "Refreshing…"
-        schedule = withContext(Dispatchers.IO) { planner.read(day, zone, force) }
+        schedule = withContext(Dispatchers.IO) { planner.read(day, zone, force, maxAgeSeconds) }
         connected = true
         cached = false
         if (day == LocalDate.now(zone)) refreshPlannerTiles(this)
+        withContext(Dispatchers.IO) { sync.reconcile() }
         status = if (force) "Session renewed" else "Connected"
     }
 
@@ -287,12 +349,14 @@ class MainActivity : ComponentActivity() {
         }
         status = "Connecting to Structured…"
         withContext(Dispatchers.IO) {
+            sync.clearReminders()
             planner.clear()
             oauth.finish(pending, callback)
         }
         schedule = null
         selected = LocalDate.now()
         connected = true
+        sync.configure(true)
         fetch()
     }
 

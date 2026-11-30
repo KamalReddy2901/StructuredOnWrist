@@ -16,6 +16,12 @@ internal sealed interface TaskAction {
     data class Extend(val minutes: Int) : TaskAction
     data class Schedule(val time: LocalDateTime) : TaskAction
     data object MoveToInbox : TaskAction
+    data class Rename(val title: String) : TaskAction
+    data class Note(val text: String) : TaskAction
+    data class AddSubtask(val title: String) : TaskAction
+    data object Delete : TaskAction
+    data class Color(val value: String) : TaskAction
+    data class StartAlert(val enabled: Boolean) : TaskAction
 }
 
 internal data class TaskWrite(val tool: String, val arguments: JSONObject)
@@ -35,7 +41,7 @@ internal data class TaskEdit(
         action is TaskAction.Extend || action == TaskAction.MoveToInbox
 }
 
-internal data class TaskEditResult(val snapshot: DaySchedule, val task: ScheduledTask)
+internal data class TaskEditResult(val snapshot: DaySchedule, val task: ScheduledTask?)
 
 internal fun ScheduledTask.canEdit(): Boolean =
     id?.matches(Regex("[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")) == true &&
@@ -49,7 +55,20 @@ internal fun planTaskEdit(task: ScheduledTask, sourceDay: LocalDate?, zone: Zone
     val start = task.startIn(zone)
     val original = TaskPlacement(sourceDay, start, task.duration)
     val target = when (action) {
-        is TaskAction.Completion -> original
+        is TaskAction.Completion, TaskAction.Delete, is TaskAction.Color -> original
+        is TaskAction.StartAlert -> {
+            if (action.enabled && start == null) throw AppError("A start alert needs a timed task.")
+            original
+        }
+        is TaskAction.Rename -> {
+            if (action.title.isBlank()) throw AppError("Enter a task title.")
+            original
+        }
+        is TaskAction.AddSubtask -> {
+            if (action.title.isBlank()) throw AppError("Enter a subtask title.")
+            original
+        }
+        is TaskAction.Note -> original
         is TaskAction.SubtaskCompletion -> {
             if (task.subtasks.none { it.id == action.id }) throw AppError("This subtask is no longer available.")
             original
@@ -108,6 +127,27 @@ internal fun TaskEdit.toWrite(): TaskWrite {
             args.put("duration", placement.duration)
             "update_task"
         }
+        is TaskAction.Rename -> {
+            args.put("title", action.title)
+            "update_task"
+        }
+        is TaskAction.Note -> {
+            args.put("note", action.text)
+            "update_task"
+        }
+        is TaskAction.AddSubtask -> {
+            args.put("operations", JSONArray().put(JSONObject().put("op", "add").put("title", action.title)))
+            "edit_subtasks"
+        }
+        is TaskAction.Color -> {
+            args.put("color", action.value)
+            "update_task"
+        }
+        is TaskAction.StartAlert -> {
+            args.put("alerts", JSONArray().put(JSONObject().put("type", if (action.enabled) "start" else "none")))
+            "update_task"
+        }
+        TaskAction.Delete -> "delete_task"
         TaskAction.MoveToInbox -> {
             args.put("is_in_inbox", true)
             "update_task"
@@ -117,6 +157,7 @@ internal fun TaskEdit.toWrite(): TaskWrite {
 }
 
 internal fun TaskEdit.matches(task: ScheduledTask?): Boolean {
+    if (action == TaskAction.Delete) return task == null
     if (task?.id != this.task.id || task == null) return false
     return when (val action = action) {
         is TaskAction.Completion -> (task.completedAt != null) == action.completed
@@ -124,6 +165,14 @@ internal fun TaskEdit.matches(task: ScheduledTask?): Boolean {
             it.id == action.id && (it.completedAt != null) == action.completed
         }
         TaskAction.MoveToInbox -> task.inInbox
+        is TaskAction.Rename -> task.title == action.title
+        is TaskAction.Note -> task.note.orEmpty() == action.text
+        is TaskAction.AddSubtask -> task.subtasks.any { item ->
+            item.title == action.title && item.id != null && this.task.subtasks.none { it.id == item.id }
+        }
+        is TaskAction.Color -> task.color.equals(action.value, ignoreCase = true)
+        is TaskAction.StartAlert -> if (action.enabled) task.alertTypes == listOf("At start") else task.alertTypes.isEmpty()
+        TaskAction.Delete -> false
         is TaskAction.Extend -> task.duration == placement.duration
         is TaskAction.Delay, is TaskAction.Schedule -> !task.inInbox &&
             task.startIn(zone) == placement.start && task.duration == placement.duration
@@ -165,12 +214,14 @@ internal class TaskEditor(
         val destination = current.placement.day
         invalidate(source, current.zone)
         if (destination != source) invalidate(destination, current.zone)
-        try {
+        val acknowledged = try {
             write(request)
+            true
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
             // The request may have applied before the connection failed. Reconcile with a read.
+            false
         }
         val snapshot = try {
             read(destination, current.zone)
@@ -189,7 +240,7 @@ internal class TaskEditor(
             }
         }
         val found = snapshot.tasks.singleOrNull { it.id == current.task.id }
-        if (!current.matches(found) || found == null) {
+        if (!current.matches(found) || (current.action == TaskAction.Delete && !acknowledged)) {
             throw AppError("Couldn’t confirm the edit. Refresh before trying again.")
         }
         return TaskEditResult(snapshot, found)
