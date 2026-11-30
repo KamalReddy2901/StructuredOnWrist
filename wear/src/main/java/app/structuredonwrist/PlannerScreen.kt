@@ -156,10 +156,9 @@ private fun Welcome(message: String, busy: Boolean, onConnect: (Boolean) -> Unit
     Page(
         title = null, subtitle = null,
         edge = if (busy) null else EdgeAction("Connect") { onConnect(true) },
-        ring = 0f,
         header = {
-            Overline("Structured", color = blush)
-            Text("on wrist", style = dotHeadline(30), color = paper, maxLines = 1)
+            Overline("Structured", color = fog)
+            Text("On Wrist", style = titleStyle.copy(fontSize = 22.sp), color = paper, maxLines = 1)
             Spacer(Modifier.height(6.dp))
             if (busy) BusyDots()
             Text(message, color = fog, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center)
@@ -223,7 +222,7 @@ private fun Timeline(
     }
     ScreenScaffold(scrollState = state, edgeButton = { WristEdgeButton(edge) }) { padding ->
         ScalingLazyColumn(
-            modifier = Modifier.fillMaxSize().dotGrid().swipeDates(selected?.takeUnless { busy }) { day ->
+            modifier = Modifier.fillMaxSize().background(ink).swipeDates(selected?.takeUnless { busy }) { day ->
                 haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
                 currentOnDay(day)
             },
@@ -235,12 +234,12 @@ private fun Timeline(
         ) {
             item {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(bottom = 4.dp)) {
-                    Overline(kicker, color = if (selected == today) blush else fog)
-                    Text(title.uppercase(), style = dotHeadline(26), color = paper, textAlign = TextAlign.Center, maxLines = 1)
+                    Overline(kicker, color = fog)
+                    Text(title, style = titleStyle.copy(fontSize = 18.sp), color = paper, textAlign = TextAlign.Center, maxLines = 1)
                     if (busy) BusyDots(Modifier.padding(top = 4.dp))
                     sync?.let {
-                        Text(it.uppercase(), textAlign = TextAlign.Center, color = smoke, maxLines = 2,
-                            style = overline.copy(fontSize = 9.sp), modifier = Modifier.padding(horizontal = 22.dp, vertical = 2.dp))
+                        Text(it, textAlign = TextAlign.Center, color = fog, maxLines = 2,
+                            fontSize = 11.sp, modifier = Modifier.padding(horizontal = 22.dp, vertical = 2.dp))
                     }
                 }
             }
@@ -248,9 +247,9 @@ private fun Timeline(
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 8.dp)) {
-                        RoundButton(Glyph.Left, "Previous day", { onDay(selected.minusDays(1)) }, enabled = !busy, size = 36.dp)
-                        RoundButton(Glyph.Today, "Choose date", onPicker, enabled = !busy, size = 36.dp)
-                        RoundButton(Glyph.Right, "Next day", { onDay(selected.plusDays(1)) }, enabled = !busy, size = 36.dp)
+                        RoundButton(Glyph.Left, "Previous day", { onDay(selected.minusDays(1)) }, enabled = !busy, size = 48.dp)
+                        RoundButton(Glyph.Today, "Choose date", onPicker, enabled = !busy, size = 48.dp)
+                        RoundButton(Glyph.Right, "Next day", { onDay(selected.plusDays(1)) }, enabled = !busy, size = 48.dp)
                     }
                 }
             }
@@ -268,9 +267,7 @@ private fun Timeline(
             if (schedule != null && tasks.isEmpty()) {
                 item {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(vertical = 14.dp)) {
-                        DotMeter(0, 7, dot = 4.dp)
-                        Spacer(Modifier.height(8.dp))
-                        Overline(if (selected == null) "Inbox is empty" else "Nothing scheduled", color = smoke)
+                        Text(if (selected == null) "Inbox is empty" else "Nothing scheduled", color = fog, fontSize = 14.sp)
                     }
                 }
             }
@@ -280,8 +277,8 @@ private fun Timeline(
             item { Spacer(Modifier.height(10.dp)) }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    RoundButton(Glyph.Today, "Today", { onDay(today) }, enabled = !busy && selected != today)
-                    RoundButton(Glyph.Inbox, "Inbox", { onDay(null) }, enabled = !busy && selected != null)
+                    RoundButton(Glyph.Today, "Today", { onDay(today) }, enabled = !busy, selected = selected == today)
+                    RoundButton(Glyph.Inbox, "Inbox", { onDay(null) }, enabled = !busy, selected = selected == null)
                     RoundButton(Glyph.Now, "Now and next", onNow, enabled = !busy)
                 }
             }
@@ -355,13 +352,12 @@ private fun TaskRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
                 val meta = if (active) "${countdown(requireNotNull(now), requireNotNull(end))} left"
                     else timeLabel(task, zone) + if (!done && task.recurring) "  ↻" else ""
-                Text(meta.uppercase(), color = when {
+                Text(meta, color = when {
                         active -> blush
-                        done -> smoke
                         else -> fog
-                    }, style = overline,
+                    }, style = figures.copy(fontSize = 12.sp),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(task.title, color = if (done) smoke else paper, style = MaterialTheme.typography.titleSmall,
+                Text(task.title, color = if (done) fog else paper, style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     textDecoration = if (done) TextDecoration.LineThrough else TextDecoration.None)
             }
@@ -392,17 +388,18 @@ private fun TimelineAnnotation(label: String, lead: Boolean, trail: Boolean, cur
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(32.dp, 18.dp), contentAlignment = Alignment.Center) {
                 if (current) Box(Modifier.size(8.dp).background(blush, CircleShape))
-                else Box(Modifier.size(3.dp).background(smoke, CircleShape))
+                else Box(Modifier.size(3.dp).background(unlit, CircleShape))
             }
             Spacer(Modifier.width(10.dp))
-            Text(label.uppercase(), color = if (current) blush else smoke, style = overline, maxLines = 1)
+            if (current) Text(label.uppercase(), color = blush, style = figures.copy(fontSize = 11.sp, letterSpacing = 1.1.sp), maxLines = 1)
+            else Text(label, color = fog, fontSize = 12.sp, maxLines = 1)
             if (current) {
                 Spacer(Modifier.width(8.dp))
                 Canvas(Modifier.weight(1f).height(4.dp)) {
                     val step = 5.dp.toPx()
                     var x = step / 2
                     while (x < size.width) {
-                        drawCircle(lerp(ink, blush, 0.7f), 1.dp.toPx(), Offset(x, size.height / 2))
+                        drawCircle(unlit, 1.dp.toPx(), Offset(x, size.height / 2))
                         x += step
                     }
                 }
@@ -442,14 +439,14 @@ private fun NowNext(
             if (target != null) {
                 val label = countdown(now, target)
                 Text(label, style = dotHeadline(if (label.length <= 5) 46 else 34),
-                    color = if (current != null) blush else paper, maxLines = 1, softWrap = false)
+                    color = paper, maxLines = 1, softWrap = false)
             }
             current?.let {
                 Text(it.task.title, color = paper, style = MaterialTheme.typography.titleSmall,
                     textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { open(it.task) }
                         .padding(horizontal = 6.dp, vertical = 2.dp))
-                Text("until ${clockLabel.format(it.end.atZone(zone))}".uppercase(), color = fog, style = overline)
+                Text("until ${clockLabel.format(it.end.atZone(zone))}", color = fog, style = figures.copy(fontSize = 12.sp))
             }
         }) {
             if (current != null) {
@@ -462,12 +459,12 @@ private fun NowNext(
                 item { SectionLabel(if (current == null) "Up next" else "Next in ${countdown(now, next.start)}") }
                 item { TaskRow(next.task, zone, open) }
             } else if (current != null) item {
-                Overline("Nothing after this", color = smoke)
+                Text("Nothing after this", color = fog, fontSize = 12.sp)
             }
             item { QuietButton("Timeline", back) }
         }
         current?.let { activity ->
-            DotRing(activity.progress(now), Modifier.fillMaxSize(), count = 60, inset = 3.dp)
+            DotRing(1f - activity.progress(now), Modifier.fillMaxSize(), inset = 3.dp)
         }
     }
 }
@@ -529,15 +526,15 @@ private fun Detail(
     Page(null, null, header = {
         TaskMedallion(taskIcon(task.symbol), accent, done = done, size = 36.dp)
         Spacer(Modifier.height(4.dp))
-        Text(timeLabel(task, zone).uppercase(), color = if (done) smoke else accent, style = overline.copy(fontSize = 11.sp), maxLines = 1)
+        Text(timeLabel(task, zone), color = if (done) fog else accent, style = figures.copy(fontSize = 13.sp), maxLines = 1)
         Text(task.title, color = if (done) fog else paper, style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis,
             textDecoration = if (done) TextDecoration.LineThrough else TextDecoration.None)
-        if (facts.isNotEmpty()) Text(facts.joinToString("  ·  ").uppercase(), color = smoke, textAlign = TextAlign.Center,
-            style = overline.copy(fontSize = 9.sp))
+        if (facts.isNotEmpty()) Text(facts.joinToString("  ·  ").uppercase(), color = fog, textAlign = TextAlign.Center,
+            style = overline.copy(fontSize = 10.sp))
     }) {
         status?.let {
-            item { Text(it.uppercase(), color = blush, textAlign = TextAlign.Center, style = overline,
+            item { Text(it, color = fog, textAlign = TextAlign.Center, fontSize = 12.sp,
                 modifier = Modifier.fillMaxWidth(0.8f)) }
         }
         if (needsRefresh) item { WristButton(enabled = !busy, onClick = refresh) { Text("Refresh task") } }
@@ -632,7 +629,7 @@ private fun Detail(
             }
         }
         if (!editable) task.alertTypes.forEach { alert -> item {
-            Text("Alert · $alert", color = smoke, style = MaterialTheme.typography.labelSmall)
+            Text("Alert · $alert", color = fog, fontSize = 12.sp)
         } }
         item { QuietButton("Back", onBack, enabled = !busy) }
     }
@@ -640,8 +637,10 @@ private fun Detail(
 
 @Composable
 private fun SubtaskLine(title: String, complete: Boolean) {
-    Box(Modifier.size(18.dp).border(1.5.dp, if (complete) fog else smoke, CircleShape), contentAlignment = Alignment.Center) {
-        if (complete) GlyphIcon(Glyph.Check, fog, size = 14.dp)
+    // Checked is an inversion: white circle, black tick.
+    Box(Modifier.size(18.dp).background(if (complete) paper else ink, CircleShape).border(1.5.dp, if (complete) paper else fog, CircleShape),
+        contentAlignment = Alignment.Center) {
+        if (complete) GlyphIcon(Glyph.Check, ink, size = 14.dp)
     }
     Spacer(Modifier.width(10.dp))
     Text(title, color = if (complete) fog else paper, maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -666,8 +665,8 @@ private fun ScheduleEditor(
         BackHandler { confirming = false }
         Page(draft.title, if (draft.pattern == null) "New task" else "New series",
             edge = EdgeAction(if (draft.pattern == null) "Create" else "Create") { create(draft) }) {
-            item { Overline(listOfNotNull(draft.pattern?.label, "${draft.duration} min").joinToString(" · "), color = blush) }
-            item { Text(draft.starts.format(stampLabel).uppercase(), color = paper, style = figures) }
+            item { Text(listOfNotNull(draft.pattern?.label, "${draft.duration} min").joinToString(" · "), color = fog, style = figures) }
+            item { Text(draft.starts.format(stampLabel), color = paper, style = figures) }
             if (draft.pattern != null) item {
                 Text(draft.endDay?.let { "Through ${it.format(shortDate)}" } ?: "No end date", color = fog)
             }
@@ -724,7 +723,7 @@ private fun SymbolPicker(load: suspend (String) -> List<String>, select: (String
         if (category == null) {
             for (name in listOf("Office", "School", "Activities", "Health", "Food & Drinks", "Household",
                 "Transport", "Nature", "Digital & Apps", "Symbols")) item {
-                WristButton(onClick = { category = name }) { Text(name, modifier = Modifier.weight(1f)); GlyphIcon(Glyph.Right, smoke, size = 14.dp) }
+                WristButton(onClick = { category = name }) { Text(name, modifier = Modifier.weight(1f)); GlyphIcon(Glyph.Right, fog, size = 14.dp) }
             }
         } else {
             val choices = codes
@@ -796,7 +795,7 @@ private fun EditDateTime(initial: LocalDateTime, choose: (LocalDateTime) -> Unit
     Page(null, null, edge = EdgeAction("Review") { choose(stamp) }, header = {
         Overline("Start", color = fog)
         Text(stamp.format(clockLabel), style = dotHeadline(44), color = paper)
-        Overline(stamp.toLocalDate().format(shortDate), color = fog)
+        Text(stamp.toLocalDate().format(shortDate), color = fog, fontSize = 13.sp)
     }) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -839,8 +838,20 @@ private fun ReviewEdit(edit: TaskEdit, apply: () -> Unit, cancel: () -> Unit) {
         is TaskAction.StartAlert -> if (action.enabled) "Use only a start alert?" else "Clear Structured alerts?"
     }
     val destructive = edit.action == TaskAction.Delete || edit.action is TaskAction.DeleteSeries
+    // Completing a task lights the whole bezel ring once before the change is applied, like a Glyph confirmation.
+    val completing = (edit.action as? TaskAction.Completion)?.completed == true ||
+        (edit.action as? TaskAction.SubtaskCompletion)?.completed == true
+    var flashing by remember(edit) { mutableStateOf(false) }
+    LaunchedEffect(flashing) {
+        if (flashing) {
+            delay(320)
+            apply()
+        }
+    }
     Page(title, edit.task.title,
-        edge = EdgeAction(if (destructive) "Delete" else "Apply", destructive = destructive, onClick = apply)) {
+        ring = if (flashing) 1f else null,
+        edge = EdgeAction(if (destructive) "Delete" else "Apply", destructive = destructive, enabled = !flashing,
+            onClick = { if (completing) flashing = true else apply() })) {
         if (edit.task.recurring) item {
             val scope = (edit.action as? TaskAction.DeleteSeries)?.scope
             val explanation = when (scope) {
@@ -869,13 +880,13 @@ private fun ReviewEdit(edit: TaskEdit, apply: () -> Unit, cancel: () -> Unit) {
         val start = edit.placement.start?.atZone(edit.zone)
         val end = edit.placement.end?.atZone(edit.zone)
         if (edit.changesTiming && start != null && end != null) {
-            item { Text(start.format(stampLabel).uppercase(), color = blush, style = overline.copy(fontSize = 11.sp)) }
-            item { Overline("ends ${end.format(stampLabel)}", color = fog) }
+            item { Text(start.format(stampLabel), color = paper, style = figures.copy(fontSize = 14.sp)) }
+            item { Text("ends ${end.format(stampLabel)}", color = fog, style = figures.copy(fontSize = 12.sp)) }
         }
         if (edit.overlaps.isNotEmpty()) {
             item {
-                Text("Overlaps ${edit.overlaps.size} ${if (edit.overlaps.size == 1) "task" else "tasks"}".uppercase(), color = blush,
-                    textAlign = TextAlign.Center, style = overline, modifier = Modifier.fillMaxWidth(0.8f))
+                Text("Overlaps ${edit.overlaps.size} ${if (edit.overlaps.size == 1) "task" else "tasks"}", color = blush,
+                    textAlign = TextAlign.Center, fontSize = 13.sp, modifier = Modifier.fillMaxWidth(0.8f))
             }
         }
         item { QuietButton("Cancel", cancel) }
@@ -918,7 +929,7 @@ private fun Settings(
         item { WristSwitch("Watch reminders", options.reminders, { onOptions(options.copy(reminders = it)) }) }
         if (options.reminders) {
             item {
-                Text("Turn these off if Structured already sends alerts to the watch.", color = smoke,
+                Text("Turn these off if Structured already sends alerts to the watch.", color = fog,
                     style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(0.8f))
             }
             item { WristSwitch("At start", options.start, { onOptions(options.copy(start = it)) }) }
@@ -961,7 +972,7 @@ private fun WristEdgeButton(action: EdgeAction) {
     val haptics = LocalHapticFeedback.current
     EdgeButton(
         onClick = {
-            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+            haptics.performHapticFeedback(if (action.destructive) HapticFeedbackType.LongPress else HapticFeedbackType.Confirm)
             action.onClick()
         },
         enabled = action.enabled,
@@ -982,6 +993,7 @@ private fun Page(
     title: String?, subtitle: String?,
     edge: EdgeAction? = null,
     ring: Float? = null,
+    ringFlash: Float = 0f,
     header: (@Composable () -> Unit)? = null,
     content: ScalingLazyListScope.() -> Unit
 ) {
@@ -991,7 +1003,7 @@ private fun Page(
             state = state,
             contentPadding = padding,
             autoCentering = null,
-            modifier = Modifier.fillMaxSize().dotGrid(),
+            modifier = Modifier.fillMaxSize().background(ink),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
@@ -1001,10 +1013,7 @@ private fun Page(
                     verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     header?.invoke()
                     title?.let {
-                        // Short screen names read as dot-matrix headlines; long user text stays in the body face.
-                        if (it.length <= 14) Text(it.uppercase(), style = dotHeadline(24), color = paper, textAlign = TextAlign.Center, maxLines = 2)
-                        else Text(it, style = MaterialTheme.typography.titleMedium, color = paper,
-                            fontWeight = FontWeight.Medium, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        Text(it, style = titleStyle, color = paper, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     }
                     subtitle?.let {
                         Text(it, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall, color = fog)
@@ -1017,7 +1026,7 @@ private fun Page(
     Box(Modifier.fillMaxSize()) {
         if (edge != null) ScreenScaffold(scrollState = state, edgeButton = { WristEdgeButton(edge) }) { body(it) }
         else ScreenScaffold(scrollState = state) { body(it) }
-        ring?.let { DotRing(it, Modifier.fillMaxSize(), count = 60, inset = 3.dp) }
+        ring?.let { DotRing(it, Modifier.fillMaxSize(), inset = 3.dp, flash = ringFlash) }
     }
 }
 
@@ -1129,7 +1138,7 @@ private fun TextEditor(prompt: TextPrompt, close: () -> Unit) {
         prompt.submit(submitted)
     }
     Column(
-        Modifier.fillMaxSize().dotGrid().imePadding()
+        Modifier.fillMaxSize().background(ink).imePadding()
             .verticalScroll(rememberScrollState()).padding(horizontal = 26.dp, vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)
@@ -1141,7 +1150,7 @@ private fun TextEditor(prompt: TextPrompt, close: () -> Unit) {
             singleLine = !prompt.note,
             maxLines = if (prompt.note) 4 else 1,
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = paper),
-            cursorBrush = SolidColor(blush),
+            cursorBrush = SolidColor(paper),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { submit() }),
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
@@ -1156,7 +1165,7 @@ private fun TextEditor(prompt: TextPrompt, close: () -> Unit) {
                 },
             decorationBox = { field ->
                 Box {
-                    if (value.isEmpty()) Text(if (prompt.note) "Note" else "Title", color = smoke)
+                    if (value.isEmpty()) Text(if (prompt.note) "Note" else "Title", color = fog)
                     field()
                 }
             }

@@ -20,7 +20,7 @@ import java.time.ZoneId
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w225dp-h225dp-round-watch-xhdpi")
-class ScreenshotTest {
+open class ScreenshotTest {
     private val zone = ZoneId.systemDefault()
     private val today = LocalDate.now(zone)
     private val hour = LocalTime.now(zone).let { it.hour + it.minute / 60.0 }
@@ -44,8 +44,9 @@ class ScreenshotTest {
         parseSchedule(JSONObject("""{"tasks":[$tasks]}"""), today, zone).copy(fetchedAt = Instant.now())
     }
 
+    protected open val prefix = ""
     private fun shot(name: String, content: @Composable () -> Unit) =
-        captureRoboImage("screenshots/$name.png") { content() }
+        captureRoboImage("screenshots/$prefix$name.png") { content() }
 
     @Composable
     private fun Screen(
@@ -81,4 +82,10 @@ class ScreenshotTest {
         Screen(edit = TaskEdit(day.tasks[3], today, zone, TaskAction.Delete, TaskPlacement(today, null, 30)))
     }
     @Test fun welcome() = shot("welcome") { Screen(schedule = null, connected = false) }
+}
+
+/** Same screens on the smallest common round watch (192 dp) to check fit. */
+@Config(sdk = [36], qualifiers = "w192dp-h192dp-round-watch-xhdpi")
+class SmallScreenshotTest : ScreenshotTest() {
+    override val prefix = "small_"
 }

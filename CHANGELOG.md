@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.0 · Nothing OS 5.0 alignment
+
+- Tokens follow the OS 5.0 research spec, shared with CraftOnWrist: #000000 background, #1B1B1B surfaces, white text at 100/50/18%, 12% white hairlines, 14% white unlit dots and #D71921 red for "now", attention and destructive actions only.
+- Geist for text and Geist Mono for times and numbers. Doto is now used only for one hero numeral per screen (the Now & Next countdown, the time being set).
+- On and selected states invert to white with black content: switches, checked subtasks, the current destination in the timeline footer and every primary button.
+- Removed the decorative background grid; dots now only show status. Bezel ring of 48 dots with a gap for the clock, extinguishing as time runs out; a breathing dot while syncing; a full-ring flash when completing a task.
+- Motion at 100/200/300 ms with a non-bouncy cubic-bezier(0.2, 0, 0, 1). Haptics: tick on date swipes, click on confirm, heavy on delete.
+- Uppercase only for small tracked kickers. 48 dp touch targets on date controls. Screenshot tests now also render at 192 dp.
+
 ## 0.9.0 · Nothing-style pass
 
 - Shared design system with CraftOnWrist: black canvas with a faint dot grid, greys, and one red (#F0282D) reserved for "now" and attention.

@@ -148,7 +148,7 @@ abstract class PlannerTile : TileService() {
             .setOnClick(ActionBuilders.LaunchAction.Builder().setAndroidActivity(activity).build()).build()
         val card = LayoutElementBuilders.Column.Builder().setWidth(dp(155f))
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
-        card.addContent(tileText(TileLine(view.label.uppercase(), fog.toArgb(), 11f, letterSpacing = 0.14f)))
+        card.addContent(tileText(TileLine(view.label.uppercase(), fog.toArgb(), 11f, letterSpacing = 0.10f)))
         card.addContent(LayoutElementBuilders.Spacer.Builder().setHeight(dp(6f)).build())
         lines.forEach { line ->
             if (line.maxLines > 1) {
@@ -164,7 +164,7 @@ abstract class PlannerTile : TileService() {
             } else card.addContent(tileText(line))
             card.addContent(LayoutElementBuilders.Spacer.Builder().setHeight(dp(3f)).build())
         }
-        synced?.let { card.addContent(tileText(TileLine(it, smoke.toArgb(), 10f))) }
+        synced?.let { card.addContent(tileText(TileLine(it, fog.toArgb(), 10f))) }
         return LayoutElementBuilders.Box.Builder().setWidth(expand()).setHeight(expand())
             .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
@@ -176,7 +176,7 @@ abstract class PlannerTile : TileService() {
             .build()
     }
 
-    /** Glyph-style segmented ring around the bezel: elapsed segments lit white over an unlit track. */
+    /** Glyph-style segmented ring around the bezel: remaining time lit white, extinguishing like the Glyph Timer. */
     private fun glyphRing(activity: TimedActivity): LayoutElementBuilders.LayoutElement {
         val pattern = LayoutElementBuilders.DashedLinePattern.Builder().setGapSize(3f).setGapInterval(6f).build()
         fun arc(line: LayoutElementBuilders.DashedArcLine) = LayoutElementBuilders.Arc.Builder()
@@ -189,10 +189,10 @@ abstract class PlannerTile : TileService() {
         val total = Duration.between(activity.start, activity.end).seconds.toFloat().coerceAtLeast(1f)
         val elapsed = DynamicInstant.withSecondsPrecision(activity.start)
             .durationUntil(DynamicInstant.platformTimeWithSecondsPrecision()).toIntSeconds().asFloat()
-            .times(360f / total)
+            .times(-360f / total).plus(360f)
         val clampedHigh = DynamicFloat.onCondition(elapsed.gt(360f)).use(360f).elseUse(elapsed)
         val degrees = DynamicFloat.onCondition(clampedHigh.lt(0f)).use(0f).elseUse(clampedHigh)
-        val staticDegrees = (Duration.between(activity.start, java.time.Instant.now()).seconds / total * 360f).coerceIn(0f, 360f)
+        val staticDegrees = (360f - Duration.between(activity.start, java.time.Instant.now()).seconds / total * 360f).coerceIn(0f, 360f)
         val lit = LayoutElementBuilders.DashedArcLine.Builder()
             .setLength(androidx.wear.protolayout.DimensionBuilders.DegreesProp.Builder(staticDegrees).setDynamicValue(degrees).build())
             .setLayoutConstraintsForDynamicLength(androidx.wear.protolayout.DimensionBuilders.AngularLayoutConstraint.Builder(360f).build())
@@ -225,7 +225,7 @@ abstract class PlannerTile : TileService() {
         val minutes = DynamicInt32.onCondition(raw.gte(0)).use(raw).elseUse(0)
         val dynamic = minutes.format().concat(DynamicString.constant(" min $trailing"))
         val fallback = (Duration.between(now, end).seconds.coerceAtLeast(0) + 59) / 60
-        return TileLine("$fallback min $trailing", blush.toArgb(), 21f, dynamic = dynamic)
+        return TileLine("$fallback min $trailing", paper.toArgb(), 21f, dynamic = dynamic)
     }
 
     private fun progress(now: Instant, activity: TimedActivity): TileLine {

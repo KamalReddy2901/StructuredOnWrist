@@ -5,6 +5,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
@@ -63,43 +64,51 @@ import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.Typography
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.sin
 
-// Shared with CraftOnWrist: a Nothing-inspired OLED system. Black canvas, neutral greys,
-// one red reserved for "now" and attention. Primary actions are white pills with mono text.
-internal val ink = Color(0xFF000000)          // canvas
-internal val panel = Color(0xFF141414)        // surface
-internal val panelHigh = Color(0xFF1E1E1E)    // raised / active surface
-internal val rail = Color(0xFF2A2A2A)         // lines and the timeline rail
-internal val unlit = Color(0xFF262626)        // unlit dots in rings and meters
-internal val gridDot = Color(0xFF1A1A1A)      // background dot grid
-internal val paper = Color(0xFFF2F2F2)        // primary text, lit dots
-internal val fog = Color(0xFF8E8E8E)          // secondary text
-internal val smoke = Color(0xFF585858)        // tertiary text
-internal val blush = Color(0xFFF0282D)        // the one red: now, live progress, attention
+// Nothing OS 5.0 system shared with CraftOnWrist (see DESIGN.md). True black, one #1B1B1B
+// surface, white text at 100/50/18%, and red only for "now", attention and destructive actions.
+// On/selected states invert to a white fill with black content; primary actions are never red.
+internal val ink = Color(0xFF000000)          // background
+internal val panel = Color(0xFF1B1B1B)        // surface: cards, list items, buttons
+internal val panelHigh = Color(0xFF2A2A2A)    // pressed / raised surface
+internal val rail = Color(0x1FFFFFFF)         // hairline, 12% white
+internal val unlit = Color(0x24FFFFFF)        // unlit dots, 14% white
+internal val paper = Color(0xFFFFFFFF)        // primary text, lit dots, active fill
+internal val fog = Color(0x80FFFFFF)          // secondary text and captions, 50% white
+internal val smoke = Color(0x2EFFFFFF)        // disabled only, 18% white (never body text)
+internal val blush = Color(0xFFD71921)        // the signal red, 0-2 uses per screen
 internal val wine = Color(0xFF2A0B0C)         // destructive container
 
-/** Doto at ROND 100, weight 900: numerals and screen headlines. */
-internal val dotMatrix = FontFamily(Font(R.font.doto_black, FontWeight.Black))
-/** Space Mono bold: uppercase tracked labels, times and values. */
-internal val mono = FontFamily(Font(R.font.space_mono_bold, FontWeight.Bold))
-/** Space Grotesk: body and task titles. */
-internal val grotesk = FontFamily(
-    Font(R.font.space_grotesk_regular, FontWeight.Normal),
-    Font(R.font.space_grotesk_medium, FontWeight.Medium),
-    Font(R.font.space_grotesk_bold, FontWeight.Bold),
+/** Nothing's standard easing: fast out, gentle settle, no overshoot. */
+internal val nothingEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+internal fun <T> micro() = tween<T>(100, easing = nothingEasing)
+internal fun <T> standard() = tween<T>(200, easing = nothingEasing)
+internal fun <T> screen() = tween<T>(300, easing = nothingEasing)
+
+/** Doto (ROND 100, weight 700): one hero numeral per screen, never body text. */
+internal val dotMatrix = FontFamily(Font(R.font.doto_hero, FontWeight.Bold))
+/** Geist Mono: numbers, times and units. */
+internal val mono = FontFamily(Font(R.font.geist_mono_500, FontWeight.Medium))
+/** Geist: titles, body and labels. */
+internal val geist = FontFamily(
+    Font(R.font.geist_400, FontWeight.Normal),
+    Font(R.font.geist_500, FontWeight.Medium),
+    Font(R.font.geist_600, FontWeight.SemiBold),
 )
 
-/** Small uppercase, tracked mono label used for overlines, section headers and metadata. */
-internal val overline = TextStyle(fontFamily = mono, fontSize = 10.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
+/** Kicker: small uppercase label, +0.10em tracking, shown at 50% white. */
+internal val overline = TextStyle(fontFamily = geist, fontSize = 11.sp, letterSpacing = 1.1.sp, fontWeight = FontWeight.Medium)
 
-/** Mono figures for times and durations so they line up and do not jitter. */
-internal val figures = TextStyle(fontFamily = mono, fontWeight = FontWeight.Bold, letterSpacing = 0.4.sp)
+/** Values: Geist Mono for times, durations and counts. */
+internal val figures = TextStyle(fontFamily = mono, fontWeight = FontWeight.Medium)
 
-/** Dot-matrix headline style. */
-internal fun dotHeadline(size: Int = 24) = TextStyle(fontFamily = dotMatrix, fontSize = size.sp, fontWeight = FontWeight.Black,
-    letterSpacing = 0.5.sp, lineHeight = (size * 1.05f).sp)
+/** Screen title: Geist 16sp/600, slightly tight. */
+internal val titleStyle = TextStyle(fontFamily = geist, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.16).sp)
+
+/** Hero numeral in dot matrix. */
+internal fun dotHeadline(size: Int = 44) = TextStyle(fontFamily = dotMatrix, fontSize = size.sp, fontWeight = FontWeight.Bold,
+    lineHeight = (size * 1.05f).sp)
 
 private val wristColors = ColorScheme(
     primary = paper, primaryDim = fog, onPrimary = ink,
@@ -107,7 +116,7 @@ private val wristColors = ColorScheme(
     secondary = paper, onSecondary = ink,
     secondaryContainer = panel, onSecondaryContainer = paper,
     secondaryDim = fog,
-    tertiary = blush, tertiaryDim = smoke, onTertiary = ink,
+    tertiary = paper, tertiaryDim = fog, onTertiary = ink,
     tertiaryContainer = panel, onTertiaryContainer = paper,
     background = ink, onBackground = paper,
     surfaceContainerLow = panel, surfaceContainer = panel, surfaceContainerHigh = panelHigh,
@@ -118,51 +127,33 @@ private val wristColors = ColorScheme(
 
 private val wristTypography = Typography().let { base ->
     Typography(
-        arcLarge = base.arcLarge.copy(fontFamily = grotesk),
-        arcMedium = base.arcMedium.copy(fontFamily = grotesk),
-        arcSmall = base.arcSmall.copy(fontFamily = grotesk),
-        displayLarge = base.displayLarge.copy(fontFamily = grotesk),
-        displayMedium = base.displayMedium.copy(fontFamily = grotesk),
-        displaySmall = base.displaySmall.copy(fontFamily = grotesk),
-        titleLarge = base.titleLarge.copy(fontFamily = grotesk),
-        titleMedium = base.titleMedium.copy(fontFamily = grotesk),
-        titleSmall = base.titleSmall.copy(fontFamily = grotesk),
-        labelLarge = base.labelLarge.copy(fontFamily = grotesk),
-        labelMedium = base.labelMedium.copy(fontFamily = grotesk),
-        labelSmall = base.labelSmall.copy(fontFamily = grotesk),
-        bodyLarge = base.bodyLarge.copy(fontFamily = grotesk),
-        bodyMedium = base.bodyMedium.copy(fontFamily = grotesk),
-        bodySmall = base.bodySmall.copy(fontFamily = grotesk),
-        bodyExtraSmall = base.bodyExtraSmall.copy(fontFamily = grotesk),
-        numeralExtraLarge = base.numeralExtraLarge.copy(fontFamily = grotesk),
-        numeralLarge = base.numeralLarge.copy(fontFamily = grotesk),
-        numeralMedium = base.numeralMedium.copy(fontFamily = grotesk),
-        numeralSmall = base.numeralSmall.copy(fontFamily = grotesk),
-        numeralExtraSmall = base.numeralExtraSmall.copy(fontFamily = grotesk),
+        arcLarge = base.arcLarge.copy(fontFamily = geist),
+        arcMedium = base.arcMedium.copy(fontFamily = geist),
+        arcSmall = base.arcSmall.copy(fontFamily = geist),
+        displayLarge = base.displayLarge.copy(fontFamily = geist),
+        displayMedium = base.displayMedium.copy(fontFamily = geist),
+        displaySmall = base.displaySmall.copy(fontFamily = geist),
+        titleLarge = base.titleLarge.copy(fontFamily = geist),
+        titleMedium = base.titleMedium.copy(fontFamily = geist),
+        titleSmall = base.titleSmall.copy(fontFamily = geist),
+        labelLarge = base.labelLarge.copy(fontFamily = geist),
+        labelMedium = base.labelMedium.copy(fontFamily = geist),
+        labelSmall = base.labelSmall.copy(fontFamily = geist),
+        bodyLarge = base.bodyLarge.copy(fontFamily = geist),
+        bodyMedium = base.bodyMedium.copy(fontFamily = geist),
+        bodySmall = base.bodySmall.copy(fontFamily = geist),
+        bodyExtraSmall = base.bodyExtraSmall.copy(fontFamily = geist),
+        numeralExtraLarge = base.numeralExtraLarge.copy(fontFamily = geist),
+        numeralLarge = base.numeralLarge.copy(fontFamily = geist),
+        numeralMedium = base.numeralMedium.copy(fontFamily = geist),
+        numeralSmall = base.numeralSmall.copy(fontFamily = geist),
+        numeralExtraSmall = base.numeralExtraSmall.copy(fontFamily = geist),
     )
 }
 
 @Composable
 internal fun WristTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = wristColors, typography = wristTypography, content = content)
-}
-
-/** The faint Nothing dot grid behind every screen. */
-internal fun Modifier.dotGrid(): Modifier = drawBehind {
-    drawRect(ink)
-    val step = 12.dp.toPx()
-    val radius = 0.6.dp.toPx()
-    val offsetX = (size.width % step) / 2
-    val offsetY = (size.height % step) / 2
-    var y = offsetY
-    while (y <= size.height) {
-        var x = offsetX
-        while (x <= size.width) {
-            drawCircle(gridDot, radius, Offset(x, y))
-            x += step
-        }
-        y += step
-    }
 }
 
 @Composable
@@ -194,14 +185,15 @@ internal fun WristButton(
             disabledContainerColor = lerp(ink, surface, 0.4f),
             disabledContentColor = smoke
         ),
+        shape = CircleShape,
         content = content
     )
 }
 
-/** Primary action label: uppercase mono, as on Nothing's white pills. */
+/** Label for primary (white) actions: sentence case, Geist semibold. */
 @Composable
 internal fun ActionLabel(text: String, color: Color = Color.Unspecified) {
-    Text(text.uppercase(), style = overline.copy(fontSize = 12.sp, letterSpacing = 1.2.sp), color = color, maxLines = 1)
+    Text(text, fontFamily = geist, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = color, maxLines = 1)
 }
 
 /** A settings-style row: a label with its current value underneath in mono. */
@@ -223,12 +215,12 @@ internal fun ValueButton(
             disabledSecondaryContentColor = smoke
         ),
         icon = glyph?.let { { GlyphIcon(it, if (enabled) fog else smoke) } },
-        secondaryLabel = { Text(value.uppercase(), maxLines = 1, overflow = TextOverflow.Ellipsis, style = overline) },
+        secondaryLabel = { Text(value, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = fog) },
         label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium) }
     )
 }
 
-/** On/off row with a Nothing-style pill switch: one dot that slides and lights red when on. */
+/** On/off row. On is an inversion: white track, black knob. */
 @Composable
 internal fun WristSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit, detail: String? = null) {
     val haptics = LocalHapticFeedback.current
@@ -241,9 +233,8 @@ internal fun WristSwitch(label: String, checked: Boolean, onChange: (Boolean) ->
             role = Role.Switch
             stateDescription = if (checked) "On" else "Off"
         },
-        colors = ButtonDefaults.buttonColors(containerColor = if (checked) panelHigh else panel, contentColor = paper,
-            secondaryContentColor = fog),
-        secondaryLabel = detail?.let { { Text(it.uppercase(), style = overline, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
+        colors = ButtonDefaults.buttonColors(containerColor = panel, contentColor = paper, secondaryContentColor = fog),
+        secondaryLabel = detail?.let { { Text(it, fontSize = 12.sp, color = fog, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
         label = {
             Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
             DotSwitch(checked)
@@ -253,11 +244,12 @@ internal fun WristSwitch(label: String, checked: Boolean, onChange: (Boolean) ->
 
 @Composable
 internal fun DotSwitch(checked: Boolean) {
-    val x by animateDpAsState(if (checked) 14.dp else 2.dp, label = "dot")
-    val dot by animateColorAsState(if (checked) blush else smoke, label = "dotColor")
-    Box(Modifier.padding(start = 6.dp).size(30.dp, 18.dp)
-        .border(1.2.dp, if (checked) fog else rail, CircleShape)) {
-        Box(Modifier.offset(x = x, y = 3.dp).size(12.dp).background(dot, CircleShape))
+    val x by animateDpAsState(if (checked) 14.dp else 2.dp, standard(), label = "knob")
+    val track by animateColorAsState(if (checked) paper else ink, standard(), label = "track")
+    val knob by animateColorAsState(if (checked) ink else fog, standard(), label = "knobColor")
+    Box(Modifier.padding(start = 6.dp).size(30.dp, 18.dp).background(track, CircleShape)
+        .border(1.2.dp, if (checked) paper else fog, CircleShape)) {
+        Box(Modifier.offset(x = x, y = 3.dp).size(12.dp).background(knob, CircleShape))
     }
 }
 
@@ -272,59 +264,58 @@ internal fun QuietButton(label: String, onClick: () -> Unit, enabled: Boolean = 
             disabledContainerColor = Color.Transparent, disabledContentColor = smoke
         ),
     ) {
-        Text(label.uppercase(), modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 2,
-            style = overline.copy(fontSize = 11.sp))
+        Text(label, modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 2, fontSize = 14.sp)
     }
 }
 
 @Composable
 internal fun RoundButton(
     glyph: Glyph, description: String, onClick: () -> Unit,
-    enabled: Boolean = true, accent: Boolean = false, size: Dp = 44.dp
+    enabled: Boolean = true, accent: Boolean = false, size: Dp = 48.dp, selected: Boolean = false,
 ) {
+    // A selected destination is shown by inversion rather than by disabling it.
+    val inverted = accent || selected
     FilledTonalIconButton(
-        onClick = onClick, enabled = enabled,
+        onClick = { if (!selected) onClick() }, enabled = enabled || selected,
         modifier = Modifier.size(size),
         colors = IconButtonDefaults.filledTonalIconButtonColors(
-            containerColor = if (accent) paper else panel,
-            contentColor = if (accent) ink else paper,
+            containerColor = if (inverted) paper else panel,
+            contentColor = if (inverted) ink else paper,
             disabledContainerColor = lerp(ink, panel, 0.5f),
             disabledContentColor = smoke
         )
-    ) { GlyphIcon(glyph, if (!enabled) smoke else if (accent) ink else paper, description = description) }
+    ) { GlyphIcon(glyph, if (inverted) ink else if (!enabled) smoke else paper, description = description) }
 }
 
 @Composable
 internal fun SectionLabel(label: String, attention: Boolean = false) {
     ListHeader(Modifier.fillMaxWidth(0.8f), contentColor = fog, contentPadding = PaddingValues(top = 12.dp, bottom = 2.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(Modifier.size(4.dp).background(if (attention) blush else smoke, CircleShape))
-            Text(label.uppercase(), style = overline, color = fog)
-        }
+        Text(label.uppercase(), style = overline, color = if (attention) blush else fog)
     }
 }
 
 /**
- * Glyph-style ring of dots. Elapsed dots are lit white, the leading dot is red, the rest are unlit.
- * Used around the bezel on Now & Next and around the active task's medallion.
+ * Glyph-style ring of 48 dots with a gap at the top for the clock. [lit] is the fraction of dots
+ * shown at 100% white; the rest sit at 14%. For countdowns pass the remaining fraction so dots
+ * extinguish one by one, like the Glyph Timer.
  */
 @Composable
-internal fun DotRing(progress: Float, modifier: Modifier = Modifier, count: Int = 60, dot: Dp = 2.2.dp, inset: Dp = 4.dp) {
-    Canvas(modifier) { drawDotRing(progress, count, dot.toPx() / 2, inset.toPx()) }
+internal fun DotRing(lit: Float, modifier: Modifier = Modifier, count: Int = 48, dot: Dp = 2.4.dp, inset: Dp = 4.dp,
+                     gap: Int = 7, flash: Float = 0f) {
+    Canvas(modifier) { drawDotRing(lit, count, dot.toPx() / 2, inset.toPx(), gap, flash) }
 }
 
-internal fun DrawScope.drawDotRing(progress: Float, count: Int, radius: Float, inset: Float) {
+internal fun DrawScope.drawDotRing(lit: Float, count: Int, radius: Float, inset: Float, gap: Int = 0, flash: Float = 0f) {
     val center = Offset(size.width / 2, size.height / 2)
     val ring = size.minDimension / 2 - inset - radius
-    val lit = floor(progress.coerceIn(0f, 1f) * count).toInt()
-    for (i in 0 until count) {
+    // Positions skipped around 12 o'clock leave room for the time text.
+    val skip = gap / 2
+    val visible = (0 until count).filter { i -> gap == 0 || (i > skip && i < count - skip) }
+    val on = (lit.coerceIn(0f, 1f) * visible.size).let { kotlin.math.ceil(it - 0.0001f).toInt() }
+    visible.forEachIndexed { index, i ->
         val angle = -PI / 2 + 2 * PI * i / count
-        val color = when {
-            i < lit -> paper
-            i == lit && progress < 1f -> blush
-            else -> unlit
-        }
-        drawCircle(color, if (i == lit) radius * 1.35f else radius,
+        val base = if (index < on) paper else unlit
+        drawCircle(lerp(base, paper, flash), radius,
             Offset(center.x + ring * cos(angle).toFloat(), center.y + ring * sin(angle).toFloat()))
     }
 }
@@ -337,17 +328,13 @@ internal fun DotMeter(filled: Int, total: Int, modifier: Modifier = Modifier, do
     }
 }
 
-/** Three dots that pulse in turn while something is loading. */
+/** A single breathing dot while something is waiting or syncing (1.6 s cycle). */
 @Composable
-internal fun BusyDots(modifier: Modifier = Modifier, color: Color = fog) {
-    val transition = rememberInfiniteTransition(label = "busy")
-    val phase by transition.animateFloat(0f, 3f, infiniteRepeatable(tween(900), RepeatMode.Restart), label = "phase")
-    Row(modifier.semantics { contentDescription = "Loading" }, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        repeat(3) { i ->
-            val on = phase.toInt() == i
-            Box(Modifier.size(5.dp).background(if (on) color else unlit, CircleShape))
-        }
-    }
+internal fun BusyDots(modifier: Modifier = Modifier, color: Color = paper) {
+    val transition = rememberInfiniteTransition(label = "breath")
+    val alpha by transition.animateFloat(0.18f, 1f,
+        infiniteRepeatable(tween(800, easing = nothingEasing), RepeatMode.Reverse), label = "alpha")
+    Box(modifier.semantics { contentDescription = "Syncing" }.size(6.dp).background(color.copy(alpha = alpha), CircleShape))
 }
 
 @Composable
@@ -364,7 +351,7 @@ internal fun TaskMedallion(
             val stroke = 1.2.dp.toPx()
             if (progress != null) {
                 drawCircle(ink)
-                drawDotRing(progress, 20, 1.1.dp.toPx(), 0.6.dp.toPx())
+                drawDotRing(1f - progress, 20, 1.1.dp.toPx(), 0.6.dp.toPx())
             } else {
                 drawCircle(ink)
                 drawCircle(if (done) rail else lerp(ink, accent, 0.5f), radius = this.size.minDimension / 2 - stroke / 2, style = Stroke(stroke))
