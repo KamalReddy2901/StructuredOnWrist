@@ -33,4 +33,4 @@ Forward Mac TCP port 48765 to the watch's TCP port 48765 with `adb forward --no-
 
 - Verified completion, reopening, a 10-minute delay, a 15-minute extension, subtask completion and reopening, next-day rescheduling, and moving a task to and from Inbox on Galaxy Watch 7. A separate MCP read confirmed each result. Structured Web showed the approved test fixture during the run.
 - Synthetic tests cover private-task eligibility, targeted tool arguments, timezone and midnight boundaries, overlap conflicts and lost write responses.
-- Deleted the disposable fixture and confirmed its absence in the timeline and Inbox. The final 0.4.0 APK passed all 24 unit tests and Android lint. The watch tested an earlier 0.4.0 build. Redeployment of the final APK is pending because the prior wireless ADB endpoint stopped responding.
+- Deleted the disposable fixture and confirmed its absence in the timeline and Inbox. The final 0.4.0 APK passed all 24 unit tests and Android lint. Installed the final 0.4.0 APK over the tested build and verified that the authenticated timeline still loaded.
