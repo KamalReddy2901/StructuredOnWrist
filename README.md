@@ -1,6 +1,6 @@
 # Structured on Wrist
 
-An unofficial standalone Wear OS companion for Structured. Build 0.7.1 provides Today, date browsing, Inbox, task details, cached viewing, Now & Next tiles and task controls for eligible private tasks. Open a task to review and apply changes. On-watch exchange, live reads and renewal succeeded on Galaxy Watch 7 using desktop-assisted consent for development. Regular phone and watch-browser onboarding remain under test. See the [roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md) and [device test checklist](TESTING.md).
+An unofficial standalone Wear OS companion for Structured. Build 0.8.0 provides Today, date browsing, Inbox, task details, cached viewing, Now & Next tiles and task controls for eligible private tasks. Open a task to review and apply changes. On-watch exchange, live reads and renewal succeeded on Galaxy Watch 7 using desktop-assisted consent for development. Regular phone and watch-browser onboarding remain under test. See the [roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md) and [device test checklist](TESTING.md).
 
 ## Build and install
 
@@ -13,7 +13,7 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"
 "$ANDROID_HOME/platform-tools/adb" install -r wear/build/outputs/apk/debug/wear-debug.apk
 ```
 
-Open Structured on Wrist, tap **Connect Structured**, and complete authorization in the paired Android phone's browser. If the phone browser fails to open, tap **Use watch browser** and complete consent in the external browser on the watch. **Test renewal** is a milestone diagnostic. Install updates with `-r` to retain the local grant.
+Open Structured on Wrist, tap **Connect**, and complete authorization in the paired Android phone's browser. If the phone browser fails to open, tap **Use watch browser** and complete consent in the external browser on the watch. **Test renewal** is a milestone diagnostic. Install updates with `-r` to retain the local grant.
 
 ## Tiles
 

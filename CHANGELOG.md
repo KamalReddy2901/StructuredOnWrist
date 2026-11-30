@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.8.0 · OLED redesign
+
+- Replaced the plum and coral palette with true black, neutral greys and a single signal-red accent. Task colours now appear only as rings, labels and dots.
+- Adopted native Wear OS structure: curved time text, scroll indicators and an edge button for each screen's main action.
+- Replaced the stack of footer buttons on the timeline with round icon controls, drawn as one monoline icon set.
+- Settings now use switches and label/value rows instead of buttons that read "X on" or "X off".
+- Date and time selection use the Wear date and time pickers instead of repeated ±1 day, hour and minute buttons.
+- Now & Next shows a dot-matrix countdown (Doto, SIL OFL) with a progress ring around the screen edge.
+- Tiles use the same tokens, with letter-spaced headers.
+- Added Robolectric/Roborazzi screenshot tests with synthetic data; reference images are in `docs/screenshots`.
+
 ## 0.7.1 · Date swipes
 
 - Swipe left or right across the daily timeline to browse the next or previous day.

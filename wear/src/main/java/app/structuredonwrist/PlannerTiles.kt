@@ -123,7 +123,7 @@ abstract class PlannerTile : TileService() {
                     add(item(active, ""))
                     add(timer(now, active.end, "left"))
                     add(progress(now, active))
-                    if (overview.active.size > 1) add(TileLine("+${overview.active.size - 1} ongoing", size = 11f))
+                    if (overview.active.size > 1) add(TileLine("+${overview.active.size - 1} ongoing", fog.toArgb(), size = 11f))
                     if (next != null) add(item(next, "Next · ${clock.format(next.start.atZone(zone))}  "))
                 }
                 next != null -> listOf(TileLine("Free time"), timer(now, next.start, "until next"), item(next))
@@ -146,23 +146,23 @@ abstract class PlannerTile : TileService() {
             .setOnClick(ActionBuilders.LaunchAction.Builder().setAndroidActivity(activity).build()).build()
         val card = LayoutElementBuilders.Column.Builder().setWidth(dp(155f))
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
-        card.addContent(tileText(TileLine(view.label, blush.toArgb(), 15f)))
+        card.addContent(tileText(TileLine(view.label.uppercase(), fog.toArgb(), 11f, letterSpacing = 0.14f)))
         card.addContent(LayoutElementBuilders.Spacer.Builder().setHeight(dp(6f)).build())
         lines.forEach { line ->
             if (line.maxLines > 1) {
                 card.addContent(LayoutElementBuilders.Box.Builder().setWidth(expand())
                     .setModifiers(ModifiersBuilders.Modifiers.Builder()
                         .setPadding(ModifiersBuilders.Padding.Builder()
-                            .setStart(dp(7f)).setEnd(dp(7f)).setTop(dp(4f)).setBottom(dp(4f)).build())
+                            .setStart(dp(10f)).setEnd(dp(10f)).setTop(dp(6f)).setBottom(dp(6f)).build())
                         .setBackground(ModifiersBuilders.Background.Builder()
                             .setColor(argb(panel.toArgb()))
-                            .setCorner(ModifiersBuilders.Corner.Builder().setRadius(dp(12f)).build()).build())
+                            .setCorner(ModifiersBuilders.Corner.Builder().setRadius(dp(16f)).build()).build())
                         .build())
                     .addContent(tileText(line)).build())
             } else card.addContent(tileText(line))
             card.addContent(LayoutElementBuilders.Spacer.Builder().setHeight(dp(3f)).build())
         }
-        synced?.let { card.addContent(tileText(TileLine(it, fog.toArgb(), 10f))) }
+        synced?.let { card.addContent(tileText(TileLine(it, smoke.toArgb(), 10f))) }
         return LayoutElementBuilders.Box.Builder().setWidth(expand()).setHeight(expand())
             .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
             .setHorizontalAlignment(LayoutElementBuilders.HORIZONTAL_ALIGN_CENTER)
@@ -177,7 +177,9 @@ abstract class PlannerTile : TileService() {
         line.dynamic?.let { text.setDynamicValue(it) }
         val builder = LayoutElementBuilders.Text.Builder().setText(text.build())
             .setFontStyle(LayoutElementBuilders.FontStyle.Builder().setColor(argb(line.color))
-                .setSize(sp(line.size)).build())
+                .setSize(sp(line.size)).setLetterSpacing(androidx.wear.protolayout.DimensionBuilders.em(line.letterSpacing))
+                .setWeight(if (line.size >= 20f) LayoutElementBuilders.FONT_WEIGHT_MEDIUM else LayoutElementBuilders.FONT_WEIGHT_NORMAL)
+                .build())
             .setMaxLines(line.maxLines).setOverflow(LayoutElementBuilders.TEXT_OVERFLOW_ELLIPSIZE_END)
             .setMultilineAlignment(LayoutElementBuilders.TEXT_ALIGN_CENTER)
         if (line.dynamic != null) builder.setLayoutConstraintsForDynamicText(
@@ -204,13 +206,14 @@ abstract class PlannerTile : TileService() {
         val raw = elapsed.times(100).div(total)
         val belowMax = DynamicInt32.onCondition(raw.gt(100)).use(100).elseUse(raw)
         val percent = DynamicInt32.onCondition(belowMax.gte(0)).use(belowMax).elseUse(0)
-        return TileLine("${(activity.progress(now) * 100).toInt()}% elapsed", size = 11f,
+        return TileLine("${(activity.progress(now) * 100).toInt()}% elapsed", fog.toArgb(), size = 11f,
             dynamic = percent.format().concat(DynamicString.constant("% elapsed")), widthSample = "100% elapsed")
     }
 
     private data class TileLine(
         val text: String, val color: Int = paper.toArgb(), val size: Float = 14f,
-        val maxLines: Int = 1, val dynamic: DynamicString? = null, val widthSample: String = "999 min until next"
+        val maxLines: Int = 1, val dynamic: DynamicString? = null, val widthSample: String = "999 min until next",
+        val letterSpacing: Float = 0f
     )
 
 
