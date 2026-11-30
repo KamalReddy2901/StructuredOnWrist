@@ -1,5 +1,16 @@
 package app.structuredonwrist
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -9,6 +20,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -66,27 +78,40 @@ internal fun PlannerScreen(
     options: WatchOptions, onOptions: (WatchOptions) -> Unit,
     edit: TaskEdit?, editingStatus: String?, detailNeedsRefresh: Boolean,
     onReview: (TaskAction) -> Unit, onApply: () -> Unit, onCancelEdit: () -> Unit, onRefreshDetail: () -> Unit, onCreateTask: (String) -> Unit,
+    onSymbols: suspend (String) -> List<String>, onCreateScheduled: (ScheduledDraft) -> Unit,
     onConnect: (Boolean) -> Unit, onDay: (LocalDate?) -> Unit, onPicker: () -> Unit,
     onTask: (ScheduledTask) -> Unit, onSettings: () -> Unit, onNow: () -> Unit, onBack: () -> Unit,
     onRefresh: (Boolean) -> Unit, onSignOut: () -> Unit, onHideTiles: () -> Unit,
 ) {
     var prompt by remember { mutableStateOf<TextPrompt?>(null) }
-    BackHandler(enabled = prompt != null) { prompt = null }
+    var repeating by remember { mutableStateOf<ScheduledDraft?>(null) }
+    BackHandler(enabled = prompt != null || repeating != null) {
+        if (prompt != null) prompt = null else repeating = null
+    }
     val openText: (TextPrompt) -> Unit = { prompt = it }
     val listState = key(selected) { rememberScalingLazyListState(initialCenterItemIndex = 0) }
     var positioned by remember(selected) { mutableStateOf(false) }
     MaterialTheme {
         when {
             prompt != null -> TextEditor(requireNotNull(prompt)) { prompt = null }
+            repeating != null -> ScheduleEditor(requireNotNull(repeating), update = { repeating = it },
+                create = { draft -> repeating = null; onCreateScheduled(draft) }, back = { repeating = null })
             edit != null -> ReviewEdit(edit, onApply, onCancelEdit)
             detail != null -> Detail(detail, schedule?.zone ?: ZoneId.systemDefault(), editingStatus, busy,
-                detailNeedsRefresh, onReview, onRefreshDetail, onBack, openText)
+                detailNeedsRefresh, onReview, onRefreshDetail, onBack, openText, onSymbols)
             picker -> ChooseDate(selected ?: LocalDate.now(), onDay, onBack)
             settings -> Settings(schedule, message, busy, privateTiles, options, onOptions, onRefresh, onSignOut, onHideTiles, onBack)
             schedule == null && !connected -> Welcome(message, busy, onConnect)
             nowNext -> NowNext(schedule, previousDay, cached, onTask, onBack, onDay)
             else -> Timeline(schedule, selected, connected, busy, cached, message, listState,
-                positioned, { positioned = true }, onDay, onPicker, onTask, onSettings, onNow, onRefresh, onConnect, onCreateTask, openText)
+                positioned, { positioned = true }, onDay, onPicker, onTask, onSettings, onNow, onRefresh, onConnect, onCreateTask, openText, { day, pattern ->
+                    val titlePrompt = if (pattern == null) "New scheduled task" else "New repeating task"
+                    prompt = TextPrompt(titlePrompt, "", false) { title ->
+                        val now = LocalDateTime.now().withSecond(0).withNano(0)
+                        repeating = ScheduledDraft(title, day.atTime(now.toLocalTime()), pattern,
+                            endDay = pattern?.let { day.plusWeeks(4) })
+                    }
+                })
         }
     }
 }
@@ -107,7 +132,7 @@ private fun Timeline(
     message: String, state: ScalingLazyListState, positioned: Boolean, onPositioned: () -> Unit,
     onDay: (LocalDate?) -> Unit, onPicker: () -> Unit, onTask: (ScheduledTask) -> Unit,
     onSettings: () -> Unit, onNow: () -> Unit, onRefresh: (Boolean) -> Unit, onConnect: (Boolean) -> Unit, onCreateTask: (String) -> Unit,
-    openText: (TextPrompt) -> Unit
+    openText: (TextPrompt) -> Unit, onScheduleTask: (LocalDate, RepeatPattern?) -> Unit
 ) {
     val today = LocalDate.now()
     val jobs = rememberCoroutineScope()
@@ -193,6 +218,14 @@ private fun Timeline(
             Button(enabled = !busy, onClick = {
                 openText(TextPrompt("New Inbox task", "", false, onCreateTask))
             }) { Text("New task") }
+        }
+        if (selected != null && connected) {
+            item { Button(enabled = !busy, onClick = { onScheduleTask(selected, null) }) { Text("New timed task") } }
+            item {
+                Button(enabled = !busy, onClick = { onScheduleTask(selected, RepeatPattern.WEEKLY) }) {
+                    Text("New repeating task")
+                }
+            }
         }
         item { Button(enabled = !busy, onClick = onNow) { Text("Now & Next") } }
         item { Button(enabled = !busy, onClick = onSettings) { Text("Settings") } }
@@ -284,8 +317,13 @@ private fun NowNext(
 @Composable
 private fun Detail(
     task: ScheduledTask, zone: ZoneId, status: String?, busy: Boolean, needsRefresh: Boolean,
-    review: (TaskAction) -> Unit, refresh: () -> Unit, onBack: () -> Unit, openText: (TextPrompt) -> Unit
+    review: (TaskAction) -> Unit, refresh: () -> Unit, onBack: () -> Unit, openText: (TextPrompt) -> Unit, onSymbols: suspend (String) -> List<String>
 ) {
+    var symbols by remember(task.identity) { mutableStateOf(false) }
+    if (symbols) {
+        SymbolPicker(onSymbols, { symbols = false; review(TaskAction.Symbol(it)) }, { symbols = false })
+        return
+    }
     var scheduling by remember(task.identity) { mutableStateOf(false) }
     var adjusting by remember(task.identity) { mutableStateOf(false) }
     var colors by remember(task.identity) { mutableStateOf(false) }
@@ -316,15 +354,18 @@ private fun Detail(
         return
     }
     val editable = task.canEdit() && !needsRefresh
+    val occurrenceEditable = task.canEditOccurrence(zone) && !needsRefresh
     Page(task.title, "${taskIcon(task.symbol)}  ${timeLabel(task, zone)}") {
         status?.let {
             item { Text(it, color = blush, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth(0.81f)) }
         }
         if (needsRefresh) item { Button(enabled = !busy, onClick = refresh) { Text("Refresh task") } }
-        if (editable) item {
+        if (editable || occurrenceEditable) item {
             val done = task.completedAt != null
             Button(enabled = !busy, onClick = { review(TaskAction.Completion(!done)) }) {
-                Text(if (done) "Reopen task" else "Complete task")
+                Text(if (occurrenceEditable) {
+                    if (done) "Reopen occurrence" else "Complete occurrence"
+                } else if (done) "Reopen task" else "Complete task")
             }
         }
         task.day?.let { item { Text(it.format(shortDate), color = fog) } }
@@ -383,6 +424,7 @@ private fun Detail(
                 openText(TextPrompt("New subtask", "", false) { review(TaskAction.AddSubtask(it)) })
             }) { Text("Add subtask") } }
             item { Button(enabled = !busy, onClick = { colors = true }) { Text("Change colour") } }
+            item { Button(enabled = !busy, onClick = { symbols = true }) { Text("Change task icon") } }
             if (task.startIn(zone) != null) item {
                 Button(enabled = !busy, onClick = { review(TaskAction.StartAlert(true)) }) { Text("Set Structured start alert") }
             }
@@ -391,8 +433,114 @@ private fun Detail(
             }
             item { Button(enabled = !busy, onClick = { review(TaskAction.Delete) }) { Text("Delete task") } }
         }
+        if (occurrenceEditable) {
+            item { Button(enabled = !busy, onClick = { review(TaskAction.Delete) }) { Text("Delete this occurrence") } }
+            item {
+                Button(enabled = !busy, onClick = { review(TaskAction.DeleteSeries(SeriesDeletionScope.FROM_THIS_DAY)) }) {
+                    Text("Delete from this date")
+                }
+            }
+            item {
+                Button(enabled = !busy, onClick = { review(TaskAction.DeleteSeries(SeriesDeletionScope.ENTIRE_SERIES)) }) {
+                    Text("Delete entire series")
+                }
+            }
+        }
         task.alertTypes.forEach { alert -> item { Text("Reminder · $alert", color = fog) } }
         item { Button(enabled = !busy, onClick = onBack) { Text("Back") } }
+    }
+}
+
+@Composable
+private fun ScheduleEditor(
+    draft: ScheduledDraft, update: (ScheduledDraft) -> Unit, create: (ScheduledDraft) -> Unit, back: () -> Unit
+) {
+    var choosingTime by remember { mutableStateOf(false) }
+    var confirming by remember { mutableStateOf(false) }
+    if (choosingTime) {
+        BackHandler { choosingTime = false }
+        EditDateTime(draft.starts, { date ->
+            update(draft.copy(starts = date, endDay = draft.endDay?.let { maxOf(it, date.toLocalDate()) }))
+            choosingTime = false
+        }, { choosingTime = false })
+        return
+    }
+    if (confirming) {
+        BackHandler { confirming = false }
+        Page(if (draft.pattern == null) "Create scheduled task?" else "Create repeating task?", draft.title) {
+            item { Text(listOfNotNull(draft.pattern?.label, "${draft.duration} min").joinToString(" · "), color = blush) }
+            item { Text(draft.starts.format(DateTimeFormatter.ofPattern("MMM d · HH:mm")), color = fog) }
+            if (draft.pattern != null) item {
+                Text(draft.endDay?.let { "Through ${it.format(shortDate)}" } ?: "No end date", color = fog)
+            }
+            item { Button(onClick = { create(draft) }) { Text(if (draft.pattern == null) "Create task" else "Create series") } }
+            item { Button(onClick = { confirming = false }) { Text("Back") } }
+        }
+        return
+    }
+    Page(if (draft.pattern == null) "Schedule task" else "Repeat schedule", draft.title) {
+        val pattern = draft.pattern
+        if (pattern != null) item {
+            Button(onClick = {
+                val patterns = RepeatPattern.entries
+                update(draft.copy(pattern = patterns[(pattern.ordinal + 1) % patterns.size]))
+            }) { Text(pattern.label) }
+        }
+        item { Button(onClick = { choosingTime = true }) { Text("Choose start time") } }
+        item {
+            val durations = listOf(10, 15, 20, 30, 45, 60)
+            Button(onClick = { update(draft.copy(duration = durations[(durations.indexOf(draft.duration) + 1) % durations.size])) }) {
+                Text("${draft.duration} min")
+            }
+        }
+        if (pattern != null) item {
+            Button(onClick = {
+                val first = draft.starts.toLocalDate()
+                val ends = listOf(first.plusWeeks(1), first.plusWeeks(4), first.plusMonths(3), null)
+                update(draft.copy(endDay = ends[(ends.indexOf(draft.endDay) + 1) % ends.size]))
+            }) { Text(draft.endDay?.let { "Ends ${it.format(shortDate)}" } ?: "No end date") }
+        }
+        item { Button(onClick = { confirming = true }) { Text(if (pattern == null) "Review task" else "Review series") } }
+        item { Button(onClick = back) { Text("Cancel") } }
+    }
+}
+
+@Composable
+private fun SymbolPicker(load: suspend (String) -> List<String>, select: (String) -> Unit, back: () -> Unit) {
+    var category by remember { mutableStateOf<String?>(null) }
+    var codes by remember { mutableStateOf<List<String>?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    BackHandler { if (category == null) back() else category = null }
+    LaunchedEffect(category) {
+        codes = null
+        failed = false
+        val name = category ?: return@LaunchedEffect
+        try {
+            codes = load(name)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            failed = true
+        }
+    }
+    Page(category ?: "Choose icon", null) {
+        if (category == null) {
+            for (name in listOf("Office", "School", "Activities", "Health", "Food & Drinks", "Household",
+                "Transport", "Nature", "Digital & Apps", "Symbols")) item {
+                Button(onClick = { category = name }) { Text(name) }
+            }
+        } else {
+            val choices = codes
+            when {
+                failed -> item { Text("Couldn’t load icons.") }
+                choices == null -> item { Text("Loading icons…") }
+                choices.isEmpty() -> item { Text("No icons available.") }
+                else -> choices.forEach { code ->
+                    item { Button(onClick = { select(code) }) { Text("${taskIcon(code)}  $code") } }
+                }
+            }
+        }
+        item { Button(onClick = { if (category == null) back() else category = null }) { Text("Back") } }
     }
 }
 
@@ -465,15 +613,28 @@ private fun ReviewEdit(edit: TaskEdit, apply: () -> Unit, cancel: () -> Unit) {
         is TaskAction.Rename -> "Rename task?"
         is TaskAction.Note -> "Save note?"
         is TaskAction.AddSubtask -> "Add subtask?"
-        TaskAction.Delete -> "Delete task?"
+        TaskAction.Delete -> if (edit.task.recurring) "Delete this occurrence?" else "Delete task?"
+        is TaskAction.DeleteSeries -> if (action.scope == SeriesDeletionScope.ENTIRE_SERIES) "Delete entire series?"
+            else "Delete this and future occurrences?"
+        is TaskAction.Symbol -> "Change icon?"
         is TaskAction.Color -> "Change colour?"
         is TaskAction.StartAlert -> if (action.enabled) "Use only a start alert?" else "Clear Structured alerts?"
     }
     Page(title, edit.task.title) {
+        if (edit.task.recurring) item {
+            val scope = (edit.action as? TaskAction.DeleteSeries)?.scope
+            val explanation = when (scope) {
+                SeriesDeletionScope.ENTIRE_SERIES -> "This deletes the entire series, including past and future occurrences."
+                SeriesDeletionScope.FROM_THIS_DAY -> "This deletes ${edit.task.day} and every later occurrence."
+                null -> "Only this occurrence on ${edit.task.day}."
+            }
+            Text(explanation, modifier = Modifier.fillMaxWidth(0.82f), textAlign = TextAlign.Center)
+        }
         val newText = when (val action = edit.action) {
             is TaskAction.Rename -> action.title
             is TaskAction.Note -> action.text.ifBlank { "Clear note" }
             is TaskAction.AddSubtask -> action.title
+            is TaskAction.Symbol -> action.code
             is TaskAction.Color -> action.value.replaceFirstChar(Char::uppercase)
             is TaskAction.StartAlert -> "This replaces the current Structured alerts for this task."
             else -> null
@@ -698,31 +859,53 @@ private data class TextPrompt(val title: String, val initial: String, val note: 
 @Composable
 private fun TextEditor(prompt: TextPrompt, close: () -> Unit) {
     var value by remember(prompt) { mutableStateOf(prompt.initial) }
+    val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val valid = prompt.note || value.isNotBlank()
+    fun finish() {
+        keyboard?.hide()
+        focus.clearFocus(force = true)
+        close()
+    }
     fun submit() {
         if (!valid) return
-        close()
-        prompt.submit(value.trim())
+        val submitted = value.trim()
+        finish()
+        prompt.submit(submitted)
     }
-    Page(prompt.title, null) {
-        item { Button(onClick = ::submit, enabled = valid) { Text("Continue") } }
-        item {
-            BasicTextField(
-                value = value,
-                onValueChange = { value = it.take(if (prompt.note) 4000 else 240) },
-                singleLine = !prompt.note,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = paper),
-                cursorBrush = SolidColor(blush),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { submit() }),
-                modifier = Modifier.fillMaxWidth(0.78f).clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF27232B)).padding(12.dp).semantics { contentDescription = "Task text" },
-                decorationBox = { field ->
+    Column(
+        Modifier.fillMaxSize().background(ink).imePadding()
+            .verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterVertically)
+    ) {
+        Heading(prompt.title, null)
+        Button(onClick = ::submit, enabled = valid) { Text("Continue") }
+        BasicTextField(
+            value = value,
+            onValueChange = { value = it.take(if (prompt.note) 4000 else 240) },
+            singleLine = !prompt.note,
+            maxLines = if (prompt.note) 4 else 1,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = paper),
+            cursorBrush = SolidColor(blush),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { submit() }),
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF27232B)).padding(12.dp)
+                .semantics { contentDescription = "Task text" }
+                .onPreviewKeyEvent { event ->
+                    if (event.key == Key.Enter && !event.isShiftPressed && valid) {
+                        if (event.type == KeyEventType.KeyUp) submit()
+                        true
+                    } else false
+                },
+            decorationBox = { field ->
+                Box {
                     if (value.isEmpty()) Text(if (prompt.note) "Enter a note" else "Enter a title", color = fog)
                     field()
                 }
-            )
-        }
-        item { Button(onClick = close) { Text("Cancel") } }
+            }
+        )
+        Button(onClick = ::finish) { Text("Cancel") }
     }
 }

@@ -22,21 +22,65 @@ internal class StructuredMcp(private val wire: Wire, private val oauth: Structur
         val result = callTool(grant.access, call.tool, call.arguments)
         if (call.tool == "delete_task") {
             val deletion = result.optJSONObject("deletion")
-            if (deletion?.optString("id") != call.arguments.optString("id") ||
-                deletion?.optString("status") != "deleted") throw AppError("Couldn’t confirm deletion.")
+            val recurring = call.arguments.has("recurring_id")
+            val expectedId = call.arguments.optString(if (recurring) "recurring_id" else "id")
+            val scope = call.arguments.optString("delete_scope")
+            val kind = when (scope) {
+                "this" -> "recurring_occurrence"
+                "future", "all" -> "recurring_series"
+                else -> "task"
+            }
+            val status = if (scope == "future") "truncated" else "deleted"
+            if (deletion?.optString("id") != expectedId || deletion.optString("target") != kind ||
+                deletion.optString("status") != status ||
+                ((scope == "this" || scope == "future") && deletion.optString("day") != call.arguments.optString("day"))) {
+                throw AppError("Couldn’t confirm deletion.")
+            }
         }
+    }
+
+    suspend fun symbols(category: String): List<String> {
+        val grant = oauth.token()
+        return symbols(grant.access, category)
+    }
+
+    private fun symbols(access: String, category: String): List<String> {
+        val tools = callTool(access, "get_supported_symbols", JSONObject().put("category", category))
+        val symbols = tools.optJSONArray("symbols") ?: return emptyList()
+        return (0 until symbols.length()).mapNotNull { index ->
+            symbols.optJSONObject(index)?.optString("code")?.takeIf(String::isNotBlank)
+        }.distinct()
     }
 
     suspend fun createInbox(title: String): String {
         val grant = oauth.token()
-        val tools = callTool(grant.access, "get_supported_symbols", JSONObject().put("category", "Office"))
-        val symbol = tools.optJSONArray("symbols")?.optJSONObject(0)?.optString("code")
-            ?.takeIf(String::isNotBlank) ?: throw AppError("Structured did not supply a task icon.")
+        val symbol = symbols(grant.access, "Office").firstOrNull()
+            ?: throw AppError("Structured did not supply a task icon.")
         val arguments = JSONObject().put("title", title).put("symbol", symbol)
             .put("alerts", org.json.JSONArray().put(JSONObject().put("type", "none")))
         return callTool(grant.access, "create_task", arguments).optJSONObject("task")
             ?.optString("id")?.takeIf(String::isNotBlank)
             ?: throw AppError("Couldn’t confirm creation. Refresh Inbox before trying again.")
+    }
+
+    suspend fun createScheduled(draft: ScheduledDraft, zone: ZoneId): String {
+        val grant = oauth.token()
+        if (draft.pattern != null) {
+            val limits = callTool(grant.access, "get_account", JSONObject()).optJSONObject("limits")
+            if (limits?.optBoolean("recurring_tasks") != true) {
+                throw AppError("Recurring creation is unavailable for this Structured plan.")
+            }
+        }
+        val symbol = symbols(grant.access, "Office").firstOrNull()
+            ?: throw AppError("Structured did not supply a task icon.")
+        val request = draft.arguments(zone, symbol)
+        val result = try {
+            callTool(grant.access, if (draft.pattern == null) "create_task" else "create_recurring_task", request)
+        } catch (_: java.io.IOException) {
+            throw AppError("Couldn’t confirm creation. Refresh the start day before trying again.")
+        }
+        return result.optJSONObject("task")?.optString("id")?.takeIf(String::isNotBlank)
+            ?: throw AppError("Couldn’t confirm creation. Refresh the start day before trying again.")
     }
 
     private fun callSchedule(token: String, day: LocalDate?, zone: ZoneId): DaySchedule {

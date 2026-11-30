@@ -1,6 +1,6 @@
 # Structured on Wrist
 
-An unofficial standalone Wear OS companion for Structured. Build 0.5.0 provides Today, date browsing, Inbox, task details, cached viewing, Now & Next tiles and task controls for eligible private tasks. Open a task to review and apply changes. On-watch exchange, live reads and renewal succeeded on Galaxy Watch 7 using desktop-assisted consent for development. Regular phone and watch-browser onboarding remain under test. See the [roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md) and [device test checklist](TESTING.md).
+An unofficial standalone Wear OS companion for Structured. Build 0.6.0 provides Today, date browsing, Inbox, task details, cached viewing, Now & Next tiles and task controls for eligible private tasks. Open a task to review and apply changes. On-watch exchange, live reads and renewal succeeded on Galaxy Watch 7 using desktop-assisted consent for development. Regular phone and watch-browser onboarding remain under test. See the [roadmap](ROADMAP.md), [architecture](ARCHITECTURE.md) and [device test checklist](TESTING.md).
 
 ## Build and install
 
@@ -25,7 +25,7 @@ Settings changes the background sync interval between 30, 60 and 120 minutes or 
 
 Watch reminders are opt-in. Use Settings to enable start, advance, near-end, end or transition reminders and choose quiet hours, title privacy and vibration. These notifications are separate from Structured alerts, so turn off watch reminders if Structured already mirrors alerts to the watch. Delivery is best-effort.
 
-Use **New task** in Inbox to create a task and **Schedule task** in its details to place it on the timeline. Eligible private tasks can also be renamed, annotated, recoloured and deleted. Structured start-alert changes show a preview because they replace the task’s existing Structured alerts.
+Use **New task** in Inbox or **New timed task** on a day. **New repeating task** lets eligible Structured accounts create a daily, weekly or monthly schedule. Weekly series repeat on the selected start weekday. Eligible private tasks can also be renamed, annotated, recoloured and deleted, with icons loaded from Structured. Private recurring occurrences support completion, reopening, and explicit deletion scopes for this occurrence, this date onward, or the entire series. Structured start-alert changes show a preview because they replace the task’s existing Structured alerts.
 
 ## Phase 0 desktop probe
 

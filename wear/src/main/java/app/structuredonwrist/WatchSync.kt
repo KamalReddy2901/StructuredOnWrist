@@ -23,6 +23,8 @@ import androidx.work.workDataOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.security.MessageDigest
 import java.time.Duration
 import java.time.Instant
@@ -45,6 +47,7 @@ internal data class WatchOptions(
 
 internal class WatchSync(private val context: Context, private val planner: PlannerRepository) {
     private val prefs = context.getSharedPreferences("watch_options", Context.MODE_PRIVATE)
+    private val reconciliation = Mutex()
 
     fun options() = WatchOptions(
         prefs.getInt("sync", 30), prefs.getBoolean("reminders", false),
@@ -77,16 +80,19 @@ internal class WatchSync(private val context: Context, private val planner: Plan
         wm.enqueueUniquePeriodicWork(SYNC, ExistingPeriodicWorkPolicy.UPDATE, work)
     }
 
-    suspend fun reconcile() {
+    suspend fun reconcile() = reconciliation.withLock {
         val options = options()
         if (!options.reminders || !notificationsAllowed()) return
         val now = Instant.now()
         val zone = ZoneId.systemDefault()
         val day = LocalDate.now(zone)
         val alerts = (-1L..1L).mapNotNull { planner.cached(day.plusDays(it), zone) }
-            .flatMap { reminderEvents(it, options, now) }.distinctBy { it.key }
+            .flatMap { reminderEvents(it, options, now.minusSeconds(300)) }.distinctBy { it.key }
             .sortedBy { it.due }.take(72)
         val wm = WorkManager.getInstance(context)
+        val queued = alerts.mapTo(mutableSetOf()) { it.key }
+        val obsolete = prefs.getStringSet("scheduled_alert_keys", emptySet()).orEmpty() - queued
+        obsolete.forEach { key -> wm.cancelUniqueWork("reminder-$key") }
         for (alert in alerts) {
             val request = OneTimeWorkRequestBuilder<PlannerReminderWorker>()
                 .setInitialDelay(Duration.between(now, alert.due).toMillis().coerceAtLeast(0), TimeUnit.MILLISECONDS)
@@ -94,6 +100,7 @@ internal class WatchSync(private val context: Context, private val planner: Plan
                 .addTag(REMINDERS).build()
             wm.enqueueUniqueWork("reminder-${alert.key}", ExistingWorkPolicy.KEEP, request)
         }
+        prefs.edit().putStringSet("scheduled_alert_keys", queued).apply()
     }
 
     suspend fun deliver(key: String, day: LocalDate, zone: ZoneId) {
@@ -127,6 +134,7 @@ internal class WatchSync(private val context: Context, private val planner: Plan
 
     fun clearReminders(resetReceipts: Boolean = true) {
         WorkManager.getInstance(context).cancelAllWorkByTag(REMINDERS)
+        prefs.edit().remove("scheduled_alert_keys").apply()
         synchronized(this) {
             if (resetReceipts) context.getSharedPreferences("reminder_receipts", Context.MODE_PRIVATE)
                 .edit().clear().apply()

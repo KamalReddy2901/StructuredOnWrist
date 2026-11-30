@@ -160,6 +160,36 @@ class TaskActionsTest {
         assertEquals("One more", op.getString("title"))
     }
 
+    @Test fun recurringActionsAddressOnlyOnePrivateOccurrence() {
+        val occurrence = task.copy(id = null, recurringId = id, recurringFlag = true)
+        val complete = planTaskEdit(occurrence, day, zone, TaskAction.Completion(true)).toWrite()
+        assertEquals("complete_task", complete.tool)
+        assertEquals(id, complete.arguments.getString("recurring_id"))
+        assertEquals(day.toString(), complete.arguments.getString("day"))
+        assertFalse(complete.arguments.has("id"))
+        val reopened = planTaskEdit(occurrence, day, zone, TaskAction.Completion(false)).toWrite()
+        assertFalse(reopened.arguments.getBoolean("is_completed"))
+        val deletion = planTaskEdit(occurrence, day, zone, TaskAction.Delete).toWrite()
+        assertEquals("this", deletion.arguments.getString("delete_scope"))
+        val future = planTaskEdit(occurrence, day, zone,
+            TaskAction.DeleteSeries(SeriesDeletionScope.FROM_THIS_DAY)).toWrite()
+        assertEquals("future", future.arguments.getString("delete_scope"))
+        assertEquals(day.toString(), future.arguments.getString("day"))
+        val whole = planTaskEdit(occurrence, day, zone,
+            TaskAction.DeleteSeries(SeriesDeletionScope.ENTIRE_SERIES)).toWrite()
+        assertEquals("all", whole.arguments.getString("delete_scope"))
+        assertFalse(whole.arguments.has("day"))
+        assertThrows(AppError::class.java) {
+            planTaskEdit(occurrence.copy(shared = true), day, zone, TaskAction.Delete)
+        }
+        assertThrows(AppError::class.java) {
+            planTaskEdit(occurrence.copy(timezone = "America/New_York"), day, zone, TaskAction.Delete)
+        }
+        assertThrows(AppError::class.java) {
+            planTaskEdit(occurrence, day, zone, TaskAction.Rename("Series"))
+        }
+    }
+
     private fun snapshot(task: ScheduledTask, date: LocalDate?, tz: ZoneId) =
         DaySchedule(date, listOf(task), tz, java.time.Instant.EPOCH)
 }

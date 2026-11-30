@@ -42,3 +42,13 @@ Forward Mac TCP port 48765 to the watch's TCP port 48765 with `adb forward --no-
 - The 29 automated checks cover the existing task controls, targeted edit and deletion semantics, stable recurring reminder keys, schedule changes, completed or hidden tasks, quiet hours, and expiry. Android lint and APK assembly passed.
 - Notification delivery with device permission granted, battery use, watch reboot, and sign-in without the developer bridge remain open device checks.
 - Installed the final 0.5.0 APK in place and verified that the authenticated timeline loaded.
+
+## Editor, recurrence and reminder device checks
+
+- Verified note entry, adding a subtask, and watch-driven deletion on an approved disposable task after replacing the editor layout. A fresh Structured read confirmed fixture cleanup.
+- Created a bounded weekly series on the Galaxy Watch 7. A separate Structured read verified the series and its occurrences.
+- Verified Android posted the scheduled notification for that specific disposable occurrence. Original reminder settings and notification permission were restored after the test.
+- Synthetic tests cover recurrence arguments and deletion scopes, one-off creation parameters, and HTTP Retry-After values.
+- On the installed 0.6.0 build, verified recurring completion and reopening on a disposable series. Deleting one occurrence preserved all four later occurrences. Deleting the remaining series from the watch subsequently cleared it, confirmed by a fresh MCP read.
+- The final build passed 34 automated tests, Android lint and APK assembly. Series rescheduling/detachment, arbitrary server-alert editing, reboot/battery testing, and clean non-debug onboarding remain outside these verified results.
+- Created a timed one-off from the day view and deleted it from the watch. On a separate disposable task, chose an icon from Structured's Office catalogue and independently verified the saved icon. Fresh reads confirmed cleanup of both tasks.

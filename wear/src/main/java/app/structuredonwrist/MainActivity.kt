@@ -81,7 +81,8 @@ class MainActivity : ComponentActivity() {
                 options = options, onOptions = ::updateOptions,
                 edit = edit, editingStatus = editingStatus, detailNeedsRefresh = detailNeedsRefresh,
                 onReview = ::reviewEdit, onApply = ::applyEdit, onCancelEdit = { edit = null },
-                onRefreshDetail = ::refreshDetail, onCreateTask = ::createTask,
+                onRefreshDetail = ::refreshDetail, onCreateTask = ::createTask, onCreateScheduled = ::createScheduled,
+                onSymbols = { category -> withContext(Dispatchers.IO) { planner.symbols(category) } },
                 onConnect = { connect(it) },
                 onDay = { day ->
                     datePicker = false
@@ -135,6 +136,7 @@ class MainActivity : ComponentActivity() {
         execute {
             connected = withContext(Dispatchers.IO) { oauth.signedIn() }
             sync.configure(connected)
+            if (!options.reminders) sync.clearReminders(resetReceipts = false)
             if (!connected) {
                 status = "Sign in on your paired phone."
             } else if (BuildConfig.DEBUG && intent.getBooleanExtra("adb_cache_only", false)) {
@@ -173,6 +175,23 @@ class MainActivity : ComponentActivity() {
             detail = result.task
             editingStatus = "Created in Inbox"
             status = "Connected"
+        }
+    }
+
+    private fun createScheduled(draft: ScheduledDraft) {
+        if (busy || !connected) return
+        execute {
+            status = "Creating in Structured…"
+            val result = withContext(Dispatchers.IO) { planner.createScheduled(draft, ZoneId.systemDefault()) }
+            selected = result.snapshot.day
+            nowNext = false
+            schedule = result.snapshot
+            cached = false
+            detail = result.task
+            editingStatus = if (draft.pattern == null) "Created scheduled task" else "Created repeating task"
+            status = "Connected"
+            refreshPlannerTiles(this)
+            withContext(Dispatchers.IO) { sync.reconcile() }
         }
     }
 

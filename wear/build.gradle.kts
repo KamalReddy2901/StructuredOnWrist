@@ -11,8 +11,8 @@ android {
         applicationId = "app.structuredonwrist"
         minSdk = 30
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.5.0"
+        versionCode = 7
+        versionName = "0.6.0"
     }
 
     buildFeatures {

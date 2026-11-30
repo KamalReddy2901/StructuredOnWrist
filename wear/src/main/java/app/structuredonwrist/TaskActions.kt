@@ -20,9 +20,13 @@ internal sealed interface TaskAction {
     data class Note(val text: String) : TaskAction
     data class AddSubtask(val title: String) : TaskAction
     data object Delete : TaskAction
+    data class DeleteSeries(val scope: SeriesDeletionScope) : TaskAction
+    data class Symbol(val code: String) : TaskAction
     data class Color(val value: String) : TaskAction
     data class StartAlert(val enabled: Boolean) : TaskAction
 }
+
+internal enum class SeriesDeletionScope(val code: String) { FROM_THIS_DAY("future"), ENTIRE_SERIES("all") }
 
 internal data class TaskWrite(val tool: String, val arguments: JSONObject)
 internal data class TaskPlacement(val day: LocalDate?, val start: Instant?, val duration: Int) {
@@ -47,15 +51,34 @@ internal fun ScheduledTask.canEdit(): Boolean =
     id?.matches(Regex("[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")) == true &&
         !recurring && !shared && !imported && !hidden
 
+internal fun ScheduledTask.canEditOccurrence(zone: ZoneId): Boolean {
+    if (shared || imported || hidden || day == null ||
+        recurringId?.matches(Regex("[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")) != true) {
+        return false
+    }
+    if (timezone == null) return true
+    return runCatching { ZoneId.of(timezone).rules == zone.rules }.getOrDefault(false)
+}
+
+private fun ScheduledTask.sameTarget(other: ScheduledTask): Boolean =
+    if (recurring) recurringId != null && recurringId == other.recurringId && day == other.day
+    else id != null && id == other.id
+
 internal fun planTaskEdit(task: ScheduledTask, sourceDay: LocalDate?, zone: ZoneId, action: TaskAction): TaskEdit {
-    if (!task.canEdit()) throw AppError("This task is read-only on the watch.")
+    val occurrenceOnly = task.canEditOccurrence(zone) &&
+        (action is TaskAction.Completion || action == TaskAction.Delete || action is TaskAction.DeleteSeries)
+    if (action is TaskAction.DeleteSeries && !occurrenceOnly) {
+        throw AppError("Series deletion requires a private recurring occurrence.")
+    }
+    if (!task.canEdit() && !occurrenceOnly) throw AppError("This task is read-only on the watch.")
     if ((action is TaskAction.Delay || action is TaskAction.Schedule) && task.duration > 1439) {
         throw AppError("This task’s duration is outside Structured’s rescheduling limits.")
     }
     val start = task.startIn(zone)
     val original = TaskPlacement(sourceDay, start, task.duration)
     val target = when (action) {
-        is TaskAction.Completion, TaskAction.Delete, is TaskAction.Color -> original
+        is TaskAction.Completion, TaskAction.Delete, is TaskAction.DeleteSeries,
+        is TaskAction.Color, is TaskAction.Symbol -> original
         is TaskAction.StartAlert -> {
             if (action.enabled && start == null) throw AppError("A start alert needs a timed task.")
             original
@@ -99,7 +122,8 @@ internal fun planTaskEdit(task: ScheduledTask, sourceDay: LocalDate?, zone: Zone
 }
 
 internal fun TaskEdit.toWrite(): TaskWrite {
-    val args = JSONObject().put("id", task.id)
+    val args = if (task.recurring) JSONObject().put("recurring_id", task.recurringId).put("day", task.day.toString())
+        else JSONObject().put("id", task.id)
     val tool = when (val action = action) {
         is TaskAction.Completion -> if (action.completed) "complete_task" else {
             args.put("is_completed", false)
@@ -139,6 +163,10 @@ internal fun TaskEdit.toWrite(): TaskWrite {
             args.put("operations", JSONArray().put(JSONObject().put("op", "add").put("title", action.title)))
             "edit_subtasks"
         }
+        is TaskAction.Symbol -> {
+            args.put("symbol", action.code)
+            "update_task"
+        }
         is TaskAction.Color -> {
             args.put("color", action.value)
             "update_task"
@@ -147,7 +175,15 @@ internal fun TaskEdit.toWrite(): TaskWrite {
             args.put("alerts", JSONArray().put(JSONObject().put("type", if (action.enabled) "start" else "none")))
             "update_task"
         }
-        TaskAction.Delete -> "delete_task"
+        is TaskAction.DeleteSeries -> {
+            args.put("delete_scope", action.scope.code)
+            if (action.scope == SeriesDeletionScope.ENTIRE_SERIES) args.remove("day")
+            "delete_task"
+        }
+        TaskAction.Delete -> {
+            if (task.recurring) args.put("delete_scope", "this")
+            "delete_task"
+        }
         TaskAction.MoveToInbox -> {
             args.put("is_in_inbox", true)
             "update_task"
@@ -157,8 +193,8 @@ internal fun TaskEdit.toWrite(): TaskWrite {
 }
 
 internal fun TaskEdit.matches(task: ScheduledTask?): Boolean {
-    if (action == TaskAction.Delete) return task == null
-    if (task?.id != this.task.id || task == null) return false
+    if (action == TaskAction.Delete || action is TaskAction.DeleteSeries) return task == null
+    if (task == null || !this.task.sameTarget(task)) return false
     return when (val action = action) {
         is TaskAction.Completion -> (task.completedAt != null) == action.completed
         is TaskAction.SubtaskCompletion -> task.subtasks.any {
@@ -170,9 +206,10 @@ internal fun TaskEdit.matches(task: ScheduledTask?): Boolean {
         is TaskAction.AddSubtask -> task.subtasks.any { item ->
             item.title == action.title && item.id != null && this.task.subtasks.none { it.id == item.id }
         }
+        is TaskAction.Symbol -> task.symbol == action.code
         is TaskAction.Color -> task.color.equals(action.value, ignoreCase = true)
         is TaskAction.StartAlert -> if (action.enabled) task.alertTypes == listOf("At start") else task.alertTypes.isEmpty()
-        TaskAction.Delete -> false
+        TaskAction.Delete, is TaskAction.DeleteSeries -> false
         is TaskAction.Extend -> task.duration == placement.duration
         is TaskAction.Delay, is TaskAction.Schedule -> !task.inInbox &&
             task.startIn(zone) == placement.start && task.duration == placement.duration
@@ -182,13 +219,14 @@ internal fun TaskEdit.matches(task: ScheduledTask?): Boolean {
 internal class TaskEditor(
     private val read: suspend (LocalDate?, ZoneId) -> DaySchedule,
     private val write: suspend (TaskWrite) -> Unit,
-    private val invalidate: (LocalDate?, ZoneId) -> Unit = { _, _ -> }
+    private val invalidate: (LocalDate?, ZoneId) -> Unit = { _, _ -> },
+    private val invalidateSeries: () -> Unit = {}
 ) {
     suspend fun review(expected: ScheduledTask, source: LocalDate?, zone: ZoneId, action: TaskAction): TaskEdit {
         val snapshots = mutableMapOf<LocalDate?, DaySchedule>()
         suspend fun load(day: LocalDate?) = snapshots[day] ?: read(day, zone).also { snapshots[day] = it }
         val sourceView = load(source)
-        val fresh = sourceView.tasks.singleOrNull { it.id == expected.id }
+        val fresh = sourceView.tasks.singleOrNull { expected.sameTarget(it) }
             ?: throw AppError("This task moved or was removed. Refresh the schedule.")
         if (fresh != expected) throw AppError("This task changed in Structured. Refresh and review it again.")
         val edit = planTaskEdit(fresh, source, zone, action)
@@ -212,6 +250,7 @@ internal class TaskEditor(
         val request = current.toWrite()
         val source = current.sourceDay
         val destination = current.placement.day
+        if (current.action is TaskAction.DeleteSeries) invalidateSeries()
         invalidate(source, current.zone)
         if (destination != source) invalidate(destination, current.zone)
         val acknowledged = try {
@@ -239,8 +278,8 @@ internal class TaskEditor(
                 // Its previous snapshot was already invalidated.
             }
         }
-        val found = snapshot.tasks.singleOrNull { it.id == current.task.id }
-        if (!current.matches(found) || (current.action == TaskAction.Delete && !acknowledged)) {
+        val found = snapshot.tasks.singleOrNull { current.task.sameTarget(it) }
+        if (!current.matches(found) || (request.tool == "delete_task" && !acknowledged)) {
             throw AppError("Couldn’t confirm the edit. Refresh before trying again.")
         }
         return TaskEditResult(snapshot, found)

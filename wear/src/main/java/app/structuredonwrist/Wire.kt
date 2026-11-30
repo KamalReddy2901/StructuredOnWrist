@@ -4,6 +4,10 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.URL
 import java.net.URLEncoder
+import java.time.Instant
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.HttpsURLConnection
 
 internal const val RESOURCE = "https://mcp.structured.app/mcp"
@@ -13,6 +17,8 @@ internal class AppError(message: String, val status: Int = 0) : IOException(mess
 internal data class Reply(val json: JSONObject, val session: String? = null)
 
 internal class Wire {
+    private val rateLimitUntil = AtomicLong()
+
     fun json(
         endpoint: String,
         body: String? = null,
@@ -20,6 +26,9 @@ internal class Wire {
         headers: Map<String, String> = emptyMap(),
         requestId: Int? = null
     ): Reply {
+        if (System.currentTimeMillis() < rateLimitUntil.get()) {
+            throw AppError("Structured is busy. Try again later.", 429)
+        }
         val url = URL(endpoint)
         if (url.protocol != "https") throw AppError("The endpoint requires HTTPS.")
         val connection = url.openConnection() as HttpsURLConnection
@@ -40,6 +49,11 @@ internal class Wire {
             }
             val status = connection.responseCode
             if (status !in 200..299) {
+                if (status == 429) {
+                    val now = Instant.now()
+                    val allowed = retryNotBefore(connection.getHeaderField("Retry-After"), now)
+                    rateLimitUntil.accumulateAndGet(allowed.toEpochMilli(), ::maxOf)
+                }
                 val message = when (status) {
                     401 -> "Structured rejected the session."
                     403 -> "Structured denied access."
@@ -79,4 +93,13 @@ internal class Wire {
         val body = fields.entries.joinToString("&") { (key, value) -> "${encode(key)}=${encode(value)}" }
         return json(endpoint, body, "application/x-www-form-urlencoded").json
     }
+}
+
+internal fun retryNotBefore(header: String?, now: Instant): Instant {
+    val value = header?.trim().orEmpty()
+    val numeric = value.toLongOrNull()?.coerceIn(0, 86_400)?.let(now::plusSeconds)
+    val date = if (numeric == null && value.isNotEmpty()) runCatching {
+        ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant()
+    }.getOrNull() else null
+    return (numeric ?: date ?: now.plusSeconds(30)).coerceIn(now, now.plusSeconds(86_400))
 }

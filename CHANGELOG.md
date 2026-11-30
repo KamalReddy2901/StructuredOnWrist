@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0 · Editor, recurring tasks and sync reliability
+
+- Reworked the watch text editor so typing can proceed to review without keeping the keyboard open.
+- Added timed task creation, daily/weekly/monthly series, icon selection from Structured and explicit private recurrence controls.
+- Added HTTP rate-limit handling and cancellation of reminder jobs that no longer match fresh schedules.
+
 ## 0.5.0 · Sync, reminders and task editing
 
 - Added WorkManager sync with an adjustable interval, foreground stale refresh and shared snapshot reuse.

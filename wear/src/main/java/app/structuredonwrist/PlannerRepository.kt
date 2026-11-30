@@ -24,7 +24,13 @@ internal class PlannerRepository(context: Context, private val mcp: StructuredMc
             else parseSchedule(data, day, zone).copy(fetchedAt = fetchedAt)
         }.getOrNull()
 
-    private val editor = TaskEditor({ day, zone -> refresh(day, zone) }, mcp::write) { day, zone -> file(day, zone).delete() }
+    private val editor = TaskEditor(
+        { day, zone -> refresh(day, zone) }, mcp::write,
+        invalidate = { day, zone -> file(day, zone).delete() },
+        invalidateSeries = {
+            directory.listFiles()?.filterNot { it.name.startsWith("inbox-") }?.forEach(java.io.File::delete)
+        }
+    )
 
     suspend fun review(task: ScheduledTask, day: LocalDate?, zone: ZoneId, action: TaskAction): TaskEdit =
         mutex.withLock { editor.review(task, day, zone, action) }
@@ -55,6 +61,8 @@ internal class PlannerRepository(context: Context, private val mcp: StructuredMc
         return snapshot
     }
 
+    suspend fun symbols(category: String): List<String> = mutex.withLock { mcp.symbols(category) }
+
     suspend fun createInbox(title: String, zone: ZoneId): TaskEditResult = mutex.withLock {
         if (title.isBlank()) throw AppError("Enter a task title.")
         file(null, zone).delete()
@@ -68,6 +76,17 @@ internal class PlannerRepository(context: Context, private val mcp: StructuredMc
         val snapshot = refresh(null, zone)
         val task = snapshot.tasks.singleOrNull { it.id == id && it.inInbox }
             ?: throw AppError("Couldn’t confirm creation. Refresh Inbox before trying again.")
+        TaskEditResult(snapshot, task)
+    }
+
+    suspend fun createScheduled(draft: ScheduledDraft, zone: ZoneId): TaskEditResult = mutex.withLock {
+        val day = draft.starts.toLocalDate()
+        file(day, zone).delete()
+        val id = mcp.createScheduled(draft, zone)
+        val snapshot = refresh(day, zone)
+        val task = snapshot.tasks.singleOrNull {
+            if (draft.pattern == null) it.id == id else it.recurringId == id && it.day == day
+        } ?: throw AppError("Couldn’t confirm the new task. Refresh the start day before trying again.")
         TaskEditResult(snapshot, task)
     }
 
